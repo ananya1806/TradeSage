@@ -2,12 +2,10 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: One-time setup so GitHub Actions can deploy TradeSage without stored AWS keys (OIDC).
 
 Parameters:
-  GitHubRepo:
+  GitHubSubjectPrefix:
     Type: String
-    Default: ananya1806/TradeSage
-  Branch:
-    Type: String
-    Default: main
+    Default: repo:ananya1806@61110235/TradeSage@1485270156
+    Description: GitHub now puts immutable owner and repository ids in the token subject. Read it with gh api repos/OWNER/REPO/actions/oidc/customization/sub.
   CreateOidcProvider:
     Type: String
     Default: "true"
@@ -40,10 +38,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-              # Any workflow in this repository. The first attempt pinned the branch, but runs started
-              # by the CI workflow were refused, so this is widened to the repository.
+              # Any workflow in this repository (the subject carries the repository's immutable ids).
               StringLike:
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:*"
+                token.actions.githubusercontent.com:sub: !Sub "${GitHubSubjectPrefix}:*"
       Policies:
         - PolicyName: deploy-tradesage
           PolicyDocument:
