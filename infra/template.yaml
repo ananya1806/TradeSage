@@ -1,0 +1,173 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: TradeSage web stack (Next.js on Lambda behind API Gateway and CloudFront, static files in S3).
+
+# A2 scope: hosting only. The database is a throwaway embedded Postgres inside each Lambda
+# instance, so accounts and trades do not persist. DynamoDB and Cognito replace it in later steps.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: dev
+    AllowedPattern: "^[a-z][a-z0-9-]{1,15}$"
+  AuthSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Signs session cookies. Removed when Cognito replaces the custom login.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+  ApiRateLimit:
+    Type: Number
+    Default: 50
+  ApiBurstLimit:
+    Type: Number
+    Default: 100
+
+Globals:
+  Function:
+    Tags:
+      project: tradesage
+      stage: !Ref StageName
+
+Resources:
+  StaticBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  StaticBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StaticBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowCloudFrontReadOnly
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub "${StaticBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Cdn}"
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt StaticBucket.Arn, !Sub "${StaticBucket.Arn}/*"]
+            Condition:
+              Bool: { aws:SecureTransport: "false" }
+
+  BucketAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "tradesage-${StageName}-static"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  WebLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/tradesage-${StageName}-web"
+      RetentionInDays: !Ref LogRetentionDays
+
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      EndpointConfiguration: { Type: REGIONAL }
+      BinaryMediaTypes: ["*~1*"]
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: !Ref ApiRateLimit
+          ThrottlingBurstLimit: !Ref ApiBurstLimit
+      Tags:
+        project: tradesage
+        stage: !Ref StageName
+
+  Web:
+    Type: AWS::Serverless::Function
+    DependsOn: WebLogs
+    Properties:
+      FunctionName: !Sub "tradesage-${StageName}-web"
+      CodeUri: fn/
+      Handler: run.sh
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 1769
+      Timeout: 29
+      Layers:
+        - !Sub "arn:aws:lambda:${AWS::Region}:753240598075:layer:LambdaAdapterLayerArm64:28"
+      Environment:
+        Variables:
+          AWS_LAMBDA_EXEC_WRAPPER: /opt/bootstrap
+          AWS_LWA_PORT: "3000"
+          AWS_LWA_READINESS_CHECK_PROTOCOL: tcp
+          PORT: "3000"
+          HOSTNAME: 0.0.0.0
+          NODE_ENV: production
+          DATABASE_URL: pglite:///tmp/db
+          AUTH_SECRET: !Ref AuthSecret
+      Events:
+        Root: { Type: Api, Properties: { RestApiId: !Ref Api, Path: /, Method: any } }
+        Proxy: { Type: Api, Properties: { RestApiId: !Ref Api, Path: "/{proxy+}", Method: any } }
+
+  Cdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub "tradesage ${StageName}"
+        PriceClass: PriceClass_100
+        HttpVersion: http2
+        Origins:
+          - Id: api
+            DomainName: !Sub "${Api}.execute-api.${AWS::Region}.amazonaws.com"
+            OriginPath: /prod
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+          - Id: static
+            DomainName: !GetAtt StaticBucket.RegionalDomainName
+            S3OriginConfig: { OriginAccessIdentity: "" }
+            OriginAccessControlId: !GetAtt BucketAccessControl.Id
+        DefaultCacheBehavior:
+          TargetOriginId: api
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad   # CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac   # AllViewerExceptHostHeader
+          Compress: true
+        CacheBehaviors:
+          - PathPattern: /_next/static/*
+            TargetOriginId: static
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6   # CachingOptimized
+            Compress: true
+
+Outputs:
+  SiteUrl:
+    Value: !Sub "https://${Cdn.DomainName}"
+  StaticBucketName:
+    Value: !Ref StaticBucket
+  DistributionId:
+    Value: !Ref Cdn
+  FunctionName:
+    Value: !Ref Web
