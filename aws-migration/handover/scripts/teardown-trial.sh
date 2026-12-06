@@ -14,7 +14,7 @@ read -r -p "Delete stack $STACK and bucket $BUCKET? Type delete to continue: " a
 aws cloudformation delete-stack --stack-name "$STACK"
 echo "Waiting for the stack to be deleted (CloudFront can take several minutes)..."
 aws cloudformation wait stack-delete-complete --stack-name "$STACK"
-if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+if aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then
   aws s3 rm "s3://$BUCKET" --recursive
   aws s3api delete-bucket --bucket "$BUCKET"
 fi

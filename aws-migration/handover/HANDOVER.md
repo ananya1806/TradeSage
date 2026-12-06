@@ -9,8 +9,8 @@ Read this first if you are picking up the project. Last updated 5 Dec 2026.
 | Repository | `github.com/ananya1806/TradeSage` (private), branch `main` |
 | Old repository | `noobacker/Virtual-Stock-Trading-Simulator`: **reference only, never commit to it** |
 | Live reference | https://tradersage.vercel.app, still the working product |
-| AWS | Region `us-east-1`. Only a **temporary trial** is deployed; no permanent resources |
-| Trial | Stack `tradesage-trial`, https://d2wo3bo5o43wan.cloudfront.net, public. Delete when finished |
+| AWS | Region `us-east-1`. **No TradeSage resources are running** |
+| Trial | Deployed, checked and deleted on 5 Dec 2026. Redeploying gives a new URL |
 | Migration | Not started. Cognito, DynamoDB, Bedrock, EventBridge are not built |
 
 ## Proven so far
@@ -43,7 +43,7 @@ AWS_PROFILE=tradesage-dev bash check-setup.sh
 ```
 
 ## Run or remove the trial
-Both scripts are assembled from the commands used for the first trial. **They have not been run end to end as scripts.**
+`teardown-trial.sh` was run successfully on 5 Dec 2026. `deploy-trial.sh` is assembled from the commands used for the first trial and **has not been run end to end as a script.**
 
 ```bash
 AWS_PROFILE=tradesage-dev bash deploy-trial.sh
