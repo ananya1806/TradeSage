@@ -2,8 +2,10 @@
 # Builds the app from this checkout and deploys the web stack, then uploads static files.
 # Usage: AWS_PROFILE=<your own non-root profile> bash infra/deploy.sh [stage]   (default stage: dev)
 set -euo pipefail
-: "${AWS_PROFILE:?Set AWS_PROFILE to your own non-root profile}"
-export AWS_PROFILE AWS_REGION=us-east-1 SAM_CLI_TELEMETRY=0 NEXT_TELEMETRY_DISABLED=1
+: "${AWS_PROFILE:=${AWS_ACCESS_KEY_ID:+ci}}"
+: "${AWS_PROFILE:?Set AWS_PROFILE to your own non-root profile (or run with temporary credentials in the environment)}"
+[ "$AWS_PROFILE" = ci ] && unset AWS_PROFILE
+export AWS_REGION=us-east-1 SAM_CLI_TELEMETRY=0 NEXT_TELEMETRY_DISABLED=1
 STAGE="${1:-dev}"
 STACK="tradesage-${STAGE}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,15 +35,19 @@ cp infra/template.yaml "$BUILD/template.yaml"
 
 aws s3api head-bucket --bucket "$ARTIFACTS" 2>/dev/null || aws s3api create-bucket --bucket "$ARTIFACTS" >/dev/null
 
-# Keep the signing secret stable across deploys.
-SECRET_FILE="${HOME}/.tradesage-${STAGE}-auth-secret"
-[ -f "$SECRET_FILE" ] || { umask 077; openssl rand -hex 32 > "$SECRET_FILE"; }
+# Keep the signing secret stable across deploys, in Parameter Store (works from CI too).
+SECRET_NAME="/tradesage/${STAGE}/auth-secret"
+AUTH_SECRET="$(aws ssm get-parameter --name "$SECRET_NAME" --with-decryption --query Parameter.Value --output text 2>/dev/null || true)"
+if [ -z "$AUTH_SECRET" ]; then
+  AUTH_SECRET="$(openssl rand -hex 32)"
+  aws ssm put-parameter --name "$SECRET_NAME" --type SecureString --value "$AUTH_SECRET" >/dev/null
+fi
 
 cd "$BUILD"
 sam deploy --template-file template.yaml --stack-name "$STACK" --s3-bucket "$ARTIFACTS" \
   --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset \
   --tags project=tradesage stage="$STAGE" \
-  --parameter-overrides "StageName=$STAGE" "AuthSecret=$(cat "$SECRET_FILE")"
+  --parameter-overrides "StageName=$STAGE" "AuthSecret=$AUTH_SECRET" ${ALERT_EMAIL:+"AlertEmail=$ALERT_EMAIL"}
 
 out() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
 BUCKET="$(out StaticBucketName)"
