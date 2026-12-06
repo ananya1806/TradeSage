@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type-check
+        run: npm run lint
+      - name: Unit and engine tests (embedded Postgres)
+        run: npm test
+      - name: Production build
+        run: npm run build
+        env:
+          # Dummy values: the build never connects to a database or signs a real session.
+          DATABASE_URL: pglite://./.data/ci
+          AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only-secret

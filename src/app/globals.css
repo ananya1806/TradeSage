@@ -1,0 +1,144 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Design system (from the UI/UX Pro Max "fintech trading, dark, dense" query):
+ * OLED dark style, slate-950 background, green for gains, Inter for UI, tabular figures for data,
+ * TradingView candle colours. Contrast >= 4.5:1 for body text, visible focus, reduced motion.
+ */
+@theme {
+  --color-bg: #020617;
+  --color-surface: #0b1120;
+  --color-surface-2: #111a2e;
+  --color-surface-3: #18233b;
+  --color-line: rgba(148, 163, 184, 0.12);
+  --color-line-strong: rgba(148, 163, 184, 0.22);
+  --color-ink: #f8fafc;
+  --color-muted: #94a3b8;
+  --color-faint: #7c8aa3;
+  --color-gain: #22c55e;
+  --color-loss: #f43f5e;
+  --color-brand: #5eead4;
+  --color-brand-2: #818cf8;
+  --color-accent: #22c55e;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background: var(--color-bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100dvh;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01", "ss03";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(94, 234, 212, 0.3);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@utility card {
+  @apply rounded-2xl border border-line bg-surface;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0) 38%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 12px 32px -18px rgba(0, 0, 0, 0.75);
+}
+@utility card-pad {
+  @apply p-4 sm:p-5;
+}
+@utility label {
+  @apply text-[11px] font-medium uppercase tracking-[0.08em] text-faint;
+}
+@utility num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum", "cv11";
+}
+@utility input {
+  @apply h-11 w-full rounded-xl border border-line-strong bg-surface-2 px-3.5 text-[15px] text-ink outline-none transition-colors placeholder:text-faint focus:border-brand/60 focus:ring-4 focus:ring-brand/10;
+}
+@utility select {
+  @apply h-11 w-full cursor-pointer appearance-none rounded-xl border border-line-strong bg-surface-2 py-0 pl-3.5 pr-10 text-[15px] text-ink outline-none transition-colors focus:border-brand/60 focus:ring-4 focus:ring-brand/10;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+}
+select option {
+  background-color: var(--color-surface-2);
+  color: var(--color-ink);
+}
+@utility btn {
+  @apply inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-[background-color,filter,transform] duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-ink px-4 text-sm font-semibold text-bg transition-[background-color,filter,transform] duration-200 hover:bg-white/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-ghost {
+  @apply inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface-2/60 px-4 text-sm font-semibold text-ink transition-colors duration-200 hover:bg-surface-3 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-buy {
+  @apply inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gain px-4 text-sm font-semibold text-[#03140a] transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-sell {
+  @apply inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-loss px-4 text-sm font-semibold text-white transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-sm {
+  @apply h-9! rounded-lg! px-3! text-xs!;
+}
+@utility tool-btn {
+  @apply inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-medium text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink;
+}
+@utility th {
+  @apply whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.08em] text-faint;
+}
+@utility td {
+  @apply whitespace-nowrap px-3 py-2.5 text-sm;
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--color-surface) 25%, var(--color-surface-2) 37%, var(--color-surface) 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease infinite;
+  border-radius: 1rem;
+}
+@keyframes shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* Price tick flash */
+@keyframes flash-up { from { background-color: rgba(34, 197, 94, 0.28); } to { background-color: transparent; } }
+@keyframes flash-down { from { background-color: rgba(244, 63, 94, 0.28); } to { background-color: transparent; } }
+.flash-up { animation: flash-up 900ms ease-out; border-radius: 4px; }
+.flash-down { animation: flash-down 900ms ease-out; border-radius: 4px; }
+
+/* Ticker tape */
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.marquee { animation: marquee 80s linear infinite; will-change: transform; contain: layout paint; }
+.marquee:hover { animation-play-state: paused; }
+
+/* Hero grid backdrop */
+.grid-bg {
+  background-image: linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 40%, transparent 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
