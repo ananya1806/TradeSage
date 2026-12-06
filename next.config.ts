@@ -10,6 +10,11 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Self-contained server output, needed to run the app in a Lambda function.
+  output: "standalone",
+  // Server actions compare the request origin with the host. Behind CloudFront the host is the
+  // API Gateway address, so the CloudFront domain must be allowed explicitly.
+  experimental: { serverActions: { allowedOrigins: ["*.cloudfront.net"] } },
   poweredByHeader: false,
   serverExternalPackages: ["@electric-sql/pglite", "pg"],
   async headers() {
