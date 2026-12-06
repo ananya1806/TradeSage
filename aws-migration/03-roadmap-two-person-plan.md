@@ -33,7 +33,7 @@ If the Yahoo check fails, stop and rethink market data before going further.
 | A3 | Security edge (**done**) | 1 | A | WAF rate rule, API throttling, security headers check, certificate and domain only if you have one | Direct S3 access denied; throttling proven |
 | A4 | Auto-deploy and monitoring (**built; alarm email needs an address**) | 1 | A | GitHub Actions deploys to `dev` with OIDC (no stored keys); CloudWatch dashboard, alarms, SNS email | A push to main deploys; test alarm email arrives |
 | A5 | Cognito, standalone (**built; SES request needs a person**) | 1 | A | User pool, `admin` group, SES production request submitted, sign-up, email verification and login tested; token-check code written with unit tests. **Not yet wired into the app** | A test user can sign up, verify and obtain a valid token |
-| A6 | Handover | 1 | A | Update `HANDOVER.md`, list every running resource, B runs the setup check | B can deploy and delete the stack |
+| A6 | Handover (**written; B's own IAM user and first deploy still to do**) | 1 | A | Update `HANDOVER.md`, list every running resource, B runs the setup check | B can deploy and delete the stack |
 | B1 | DynamoDB | 2 | B | Tables and data layer; port wallet, portfolio, watchlist, alerts, orders, history, leaderboard, predictions | Existing tests pass against DynamoDB |
 | B2 | Cognito in the app | 2 | B | Replace the custom login with Cognito; create the account and $100,000 balance on first sign-in; migrate or reset existing users | New user verifies email, logs in, sees balance |
 | B3 | Trading | 2 | B | Trade Executor Lambda with conditional transactions, idempotency, API Gateway route and authorizer | Concurrency test shows zero overspend or oversell |
@@ -47,6 +47,8 @@ flowchart LR
 ```
 
 **While A works,** B can prepare without touching A's files: request Bedrock model access, draft the DynamoDB table design for review, and read the audit and parity checklist. B should not edit the data layer until A has handed over, to avoid conflicts.
+
+**Open before B5 load tests:** the Lambda concurrency limit is 10; an increase to 1000 was requested on 6 Dec 2026 and is pending.
 
 **Cost to confirm first:** WAF and a custom domain bill monthly even with no traffic. A confirms with you before enabling either.
 
