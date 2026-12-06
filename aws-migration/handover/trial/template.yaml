@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: TradeSage temporary trial. Safe to delete.
+Parameters:
+  AuthSecret: { Type: String, NoEcho: true, MinLength: 32 }
+Resources:
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      EndpointConfiguration: { Type: REGIONAL }
+      BinaryMediaTypes: ["*~1*"]
+      MethodSettings:
+        - { ResourcePath: "/*", HttpMethod: "*", ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 }
+  Web:
+    Type: AWS::Serverless::Function
+    DependsOn: Logs
+    Properties:
+      FunctionName: tradesage-trial-web
+      CodeUri: fn/
+      Handler: run.sh
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 1769
+      Timeout: 29
+      Layers: [!Sub "arn:aws:lambda:${AWS::Region}:753240598075:layer:LambdaAdapterLayerArm64:28"]
+      Environment:
+        Variables:
+          AWS_LAMBDA_EXEC_WRAPPER: /opt/bootstrap
+          AWS_LWA_PORT: "3000"
+          AWS_LWA_READINESS_CHECK_PROTOCOL: tcp
+          PORT: "3000"
+          HOSTNAME: 0.0.0.0
+          NODE_ENV: production
+          DATABASE_URL: pglite:///tmp/db
+          AUTH_SECRET: !Ref AuthSecret
+      Events:
+        Root: { Type: Api, Properties: { RestApiId: !Ref Api, Path: /, Method: any } }
+        Proxy: { Type: Api, Properties: { RestApiId: !Ref Api, Path: "/{proxy+}", Method: any } }
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /aws/lambda/tradesage-trial-web, RetentionInDays: 1 }
+  Cdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: tradesage temporary trial
+        PriceClass: PriceClass_100
+        HttpVersion: http2
+        Origins:
+          - Id: api
+            DomainName: !Sub "${Api}.execute-api.${AWS::Region}.amazonaws.com"
+            OriginPath: /prod
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+        DefaultCacheBehavior:
+          TargetOriginId: api
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+          Compress: true
+Outputs:
+  Url: { Value: !Sub "https://${Cdn.DomainName}" }
+  ApiId: { Value: !Ref Api }

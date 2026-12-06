@@ -1,0 +1,84 @@
+# TradeSage on AWS: handover
+
+Read this first if you are picking up the project. Last updated 5 Dec 2026.
+
+## Where things stand
+
+| Area | State |
+|---|---|
+| Repository | `github.com/ananya1806/TradeSage` (private), branch `main` |
+| Old repository | `noobacker/Virtual-Stock-Trading-Simulator`: **reference only, never commit to it** |
+| Live reference | https://tradersage.vercel.app, still the working product |
+| AWS | Region `us-east-1`. Only a **temporary trial** is deployed; no permanent resources |
+| Trial | Stack `tradesage-trial`, https://d2wo3bo5o43wan.cloudfront.net, public. Delete when finished |
+| Migration | Not started. Cognito, DynamoDB, Bedrock, EventBridge are not built |
+
+## Proven so far
+- Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
+- The app runs on Lambda behind API Gateway and CloudFront without a rewrite.
+- On the trial URL: landing page, login and sign-up pages, public data endpoints work; protected pages redirect or refuse.
+- With Next.js 16.4.6, type check, 116 tests and build pass.
+
+**Not tested:** sign-up, login, trading or any signed-in feature on AWS; sustained load.
+
+## Set up your machine
+1. Get added to the GitHub repository by its owner.
+2. Get your **own** IAM user with MFA in the AWS account. Never share keys, never use root.
+3. Install tools:
+
+```bash
+brew install git node awscli aws-sam-cli
+```
+
+4. Sign in:
+
+```bash
+aws login --profile tradesage-dev
+```
+
+5. Check everything (read-only), from this `handover/scripts` folder:
+
+```bash
+AWS_PROFILE=tradesage-dev bash check-setup.sh
+```
+
+## Run or remove the trial
+Both scripts are assembled from the commands used for the first trial. **They have not been run end to end as scripts.**
+
+```bash
+AWS_PROFILE=tradesage-dev bash deploy-trial.sh
+```
+
+```bash
+AWS_PROFILE=tradesage-dev bash teardown-trial.sh
+```
+
+Only one trial stack exists per account, so tell your teammate before deploying or deleting it. The URL changes if the stack is recreated.
+
+## Traps already hit
+- The deployment zip drops empty folders, which broke the embedded database.
+- The Lambda Node.js runtime has no `tar`.
+- A readiness check that queries the database can stop the app from ever becoming ready; the trial uses a TCP check.
+- Next.js server actions need `allowedOrigins` for the CloudFront domain.
+- Next.js 16.4.2 (in the repo and on Vercel) has published advisories; update it.
+- The trial database is per Lambda instance: logins and trades can vanish. That is expected until DynamoDB.
+- AWS CLI profile names differ per machine. The first owner uses `default`.
+
+## Next steps
+1. Foundation: Next.js update, AWS settings and a permanent SAM template in the repo.
+2. DynamoDB. 3. Cognito. 4. Trade Lambda. 5. Bedrock, schedules, email.
+6. S3 static files, CloudFront, WAF. 7. Monitoring and deploy from GitHub. 8. Parity testing.
+
+In the repository this file lives in `aws-migration/handover/`. Details: `../01-existing-system-audit.md`, `../02-target-architecture.md`, `../03-roadmap-two-person-plan.md`, `../04-feature-parity-checklist.md`.
+
+## Open questions
+- Deadline.
+- Names of the two people and who is A (platform) and B (data and logic).
+- Final approval of decisions D1 to D7 in the architecture document.
+
+## Handing over (do this each time)
+- [ ] Commit and push finished work; note any unfinished branch.
+- [ ] Update "Where things stand" above.
+- [ ] List every AWS resource still running, or delete it.
+- [ ] Confirm the other person can run `check-setup.sh` successfully.
+- [ ] Send no passwords or keys.
