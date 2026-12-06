@@ -9,7 +9,7 @@ Read this first if you are picking up the project. Last updated 6 Dec 2026.
 | Repository | `github.com/ananya1806/TradeSage` (private), branch `main` |
 | Old repository | `noobacker/Virtual-Stock-Trading-Simulator`: **reference only, never commit to it** |
 | Live reference | https://tradersage.vercel.app, still the working product |
-| AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront), plus artifacts bucket `tradesage-artifacts-<account>` |
+| AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront, WAF rate rule of 2000 requests per IP per 5 minutes; about $7/month while it exists), plus artifacts bucket `tradesage-artifacts-<account>` |
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
 | Trial | Replaced by the `dev` stack; the trial scripts are kept for reference only |
@@ -82,7 +82,7 @@ Only one trial stack exists per account, so tell your teammate before deploying 
 ## Next steps
 Person A does phase 1, then hands over; person B does phase 2.
 - **A1 Foundation:** done. **A2 web stack:** done and checked (public pages, quotes, candles, search, static files; direct S3 access denied).
-- **A3** security edge (in progress), **A4** auto-deploy and monitoring, **A5** Cognito set up standalone, **A6** handover.
+- **A3** security edge: WAF rate rule deployed and proven (403 after a 2600-request burst); API throttle works; Lambda concurrency in this account is only 10, so ask AWS to raise it before load tests, **A4** auto-deploy and monitoring, **A5** Cognito set up standalone, **A6** handover.
 - **B1** DynamoDB, **B2** Cognito in the app, **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
 
 In the repository this file lives in `aws-migration/handover/`. Details: `../01-existing-system-audit.md`, `../02-target-architecture.md`, `../03-roadmap-two-person-plan.md`, `../04-feature-parity-checklist.md`.
