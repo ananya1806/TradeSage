@@ -1,6 +1,6 @@
 # TradeSage on AWS: handover
 
-Read this first if you are picking up the project. Last updated 6 Dec 2026 (phase 1 built; waiting on the SES request and alert email, see Open items).
+Read this first if you are picking up the project. Last updated 6 Dec 2026. Phase 1 (A1 to A6) is built; the small open items are listed under Open items.
 
 ## Where things stand
 
@@ -13,15 +13,17 @@ Read this first if you are picking up the project. Last updated 6 Dec 2026 (phas
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
 | Trial | Replaced by the `dev` stack; the trial scripts are kept for reference only |
-| Migration | A1 to A5 built (A5 and A4 each have one step only you can do, listed below). Database is still a throwaway per-Lambda copy. DynamoDB, Bedrock, EventBridge are not built and Cognito is not yet used by the app |
+| Migration | Phase 1 built and deployed. Database is still a throwaway per-Lambda copy. DynamoDB, Bedrock, EventBridge are not built and Cognito is not yet used by the app |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
 - The app runs on Lambda behind API Gateway and CloudFront without a rewrite.
-- On the trial URL: landing page, login and sign-up pages, public data endpoints work; protected pages redirect or refuse.
+- On the dev URL: landing, login and sign-up pages, quotes, candles and search work; protected pages redirect; static files load from S3 and direct S3 access is denied.
+- WAF blocks an IP after a 2600-request burst (403). API throttling returns 429 under bursts.
+- A push to `main` runs CI and then deploys to `dev` from GitHub using OIDC; a real Cognito token was verified by `src/lib/cognito.ts`.
 - With Next.js 16.4.6, type check, 116 tests and build pass.
 
-**Not tested:** sign-up, login, trading or any signed-in feature on AWS; sustained load.
+**Not tested:** sign-up, login, trading or any signed-in feature of the app on AWS (the app still uses its old login and a throwaway database); email sign-up with a real inbox; sustained load.
 
 ## Set up your machine
 1. Get added to the GitHub repository by its owner.
@@ -55,7 +57,7 @@ AWS_PROFILE=tradesage-dev bash infra/deploy.sh dev
 AWS_PROFILE=tradesage-dev bash infra/teardown.sh dev
 ```
 
-The signing secret is kept in `~/.tradesage-dev-auth-secret` on the deploying machine, not in the repo. The artifacts bucket is not removed by teardown.
+The signing secret is kept in AWS Parameter Store as `/tradesage/dev/auth-secret` (created on the first deploy), not in the repo or on a laptop. Your IAM user needs permission for CloudFormation, Lambda, API Gateway, S3, CloudFront, WAF, SNS, CloudWatch, Logs, SSM, Cognito and IAM roles named `tradesage-*`. The artifacts bucket is not removed by teardown.
 
 ## Old trial (reference only)
 `teardown-trial.sh` was run successfully on 5 Dec 2026. `deploy-trial.sh` is assembled from the commands used for the first trial and **has not been run end to end as a script.**
@@ -85,7 +87,7 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
 - **SES:** verify a sender address in the SES console and submit the production-access request (needs a person, takes AWS about a day). Cognito uses its built-in sender, about 50 emails a day, until then.
 - **Sign-up with a real inbox:** create an account in the Cognito pool (console or `aws cognito-idp sign-up`), confirm the emailed code, log in. A token for an admin-group test user was already verified by `src/lib/cognito.ts`; the test user was deleted.
-- **Lambda concurrency:** this account allows 10 concurrent executions, so bursts return errors. Request an increase through Service Quotas before load tests.
+- **Lambda concurrency:** this account allows 10 concurrent executions, so bursts return errors. An increase to 1000 was requested on 6 Dec 2026 (status CASE_OPENED, not yet approved). Check it with `aws service-quotas list-requested-service-quota-change-history-by-quota --service-code lambda --quota-code L-B99A9384`. If denied, ask for 100 to 200 in the support case.
 - The 330 server errors seen in the first burst test were only partly explained by that limit; re-test after the increase.
 
 ## Traps already hit
