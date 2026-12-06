@@ -1,6 +1,6 @@
 # TradeSage on AWS: handover
 
-Read this first if you are picking up the project. Last updated 6 Dec 2026.
+Read this first if you are picking up the project. Last updated 6 Dec 2026 (phase 1 built; waiting on the SES request and alert email, see Open items).
 
 ## Where things stand
 
@@ -13,7 +13,7 @@ Read this first if you are picking up the project. Last updated 6 Dec 2026.
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
 | Trial | Replaced by the `dev` stack; the trial scripts are kept for reference only |
-| Migration | A1 and A2 done. Database is still a throwaway per-Lambda copy. Cognito, DynamoDB, Bedrock, EventBridge are not built |
+| Migration | A1 to A5 built (A5 and A4 each have one step only you can do, listed below). Database is still a throwaway per-Lambda copy. DynamoDB, Bedrock, EventBridge are not built and Cognito is not yet used by the app |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
@@ -70,6 +70,24 @@ AWS_PROFILE=tradesage-dev bash teardown-trial.sh
 
 Only one trial stack exists per account, so tell your teammate before deploying or deleting it. The URL changes if the stack is recreated.
 
+## Running AWS resources (us-east-1)
+| Stack / item | What it holds | Delete with |
+|---|---|---|
+| `tradesage-dev` | Lambda, API Gateway, S3 static bucket, CloudFront, WAF rate rule (about $7/month), log group, SNS topic, 4 alarms, dashboard `tradesage-dev` | `infra/teardown.sh dev` |
+| `tradesage-ci` | GitHub OIDC provider and role `tradesage-github-deploy` (no stored keys) | `aws cloudformation delete-stack --stack-name tradesage-ci` |
+| `tradesage-auth-dev` | Cognito user pool `tradesage-dev`, app client, `admin` group. Pool is retained if the stack is deleted | delete the stack, then the pool by hand |
+| `tradesage-artifacts-<account>` | Deployment packages | empty and delete the bucket |
+| SSM `/tradesage/dev/auth-secret` | Session-signing secret used by the deploy | `aws ssm delete-parameter` |
+
+GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at the role. Pushing to `main` runs CI, and when CI passes `.github/workflows/deploy.yml` deploys to `dev`.
+
+## Open items before handover
+- **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
+- **SES:** verify a sender address in the SES console and submit the production-access request (needs a person, takes AWS about a day). Cognito uses its built-in sender, about 50 emails a day, until then.
+- **Sign-up with a real inbox:** create an account in the Cognito pool (console or `aws cognito-idp sign-up`), confirm the emailed code, log in. A token for an admin-group test user was already verified by `src/lib/cognito.ts`; the test user was deleted.
+- **Lambda concurrency:** this account allows 10 concurrent executions, so bursts return errors. Request an increase through Service Quotas before load tests.
+- The 330 server errors seen in the first burst test were only partly explained by that limit; re-test after the increase.
+
 ## Traps already hit
 - The deployment zip drops empty folders, which broke the embedded database.
 - The Lambda Node.js runtime has no `tar`.
@@ -82,7 +100,7 @@ Only one trial stack exists per account, so tell your teammate before deploying 
 ## Next steps
 Person A does phase 1, then hands over; person B does phase 2.
 - **A1 Foundation:** done. **A2 web stack:** done and checked (public pages, quotes, candles, search, static files; direct S3 access denied).
-- **A3** security edge: WAF rate rule deployed and proven (403 after a 2600-request burst); API throttle works; Lambda concurrency in this account is only 10, so ask AWS to raise it before load tests, **A4** auto-deploy and monitoring, **A5** Cognito set up standalone, **A6** handover.
+- **A3** security edge: WAF rate rule deployed and proven (403 after a 2600-request burst); API throttle works; Lambda concurrency in this account is only 10, so ask AWS to raise it before load tests. **A4** deploy workflow, alarms and dashboard are built; **A5** Cognito pool, admin group and tested token check are built (not wired into the app); **A6** this handover.
 - **B1** DynamoDB, **B2** Cognito in the app, **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
 
 In the repository this file lives in `aws-migration/handover/`. Details: `../01-existing-system-audit.md`, `../02-target-architecture.md`, `../03-roadmap-two-person-plan.md`, `../04-feature-parity-checklist.md`.

@@ -40,7 +40,10 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/${Branch}"
+              # Any workflow in this repository. The first attempt pinned the branch, but runs started
+              # by the CI workflow were refused, so this is widened to the repository.
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:*"
       Policies:
         - PolicyName: deploy-tradesage
           PolicyDocument:
