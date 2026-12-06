@@ -29,7 +29,7 @@ If the Yahoo check fails, stop and rethink market data before going further.
 | # | Step | Phase | Owner | What gets built | Done when |
 |---|---|---|---|---|---|
 | A1 | Foundation | 1 | A | Next.js 16.4.6 and AWS settings (**done**) | Pushed, CI passes |
-| A2 | Permanent web stack | 1 | A | SAM template: Lambda, API Gateway, S3 static files, CloudFront. Deployed as a `dev` stack with a throwaway database | Site loads on the AWS address; public pages and data endpoints work |
+| A2 | Permanent web stack (**done**) | 1 | A | SAM template: Lambda, API Gateway, S3 static files, CloudFront. Deployed as a `dev` stack with a throwaway database | Site loads on the AWS address; public pages and data endpoints work |
 | A3 | Security edge | 1 | A | WAF rate rule, API throttling, security headers check, certificate and domain only if you have one | Direct S3 access denied; throttling proven |
 | A4 | Auto-deploy and monitoring | 1 | A | GitHub Actions deploys to `dev` with OIDC (no stored keys); CloudWatch dashboard, alarms, SNS email | A push to main deploys; test alarm email arrives |
 | A5 | Cognito, standalone | 1 | A | User pool, `admin` group, SES production request submitted, sign-up, email verification and login tested; token-check code written with unit tests. **Not yet wired into the app** | A test user can sign up, verify and obtain a valid token |
