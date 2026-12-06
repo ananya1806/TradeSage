@@ -2,17 +2,17 @@
 
 **Goal: full replication.** Every feature on Vercel today must work on AWS, tracked in `04-feature-parity-checklist.md`. Work happens in a new repository.
 
-**Person A: platform and edge.** AWS account, infrastructure, hosting, login, delivery, monitoring.
-**Person B: data and domain.** DynamoDB, trading, jobs, market data, AI, correctness tests.
+**Person A: phase 1.** Foundation, permanent web stack, security edge, auto-deploy and monitoring, Cognito set up on its own, then hands the repository over.
+**Person B: phase 2.** DynamoDB, Cognito in the app, trading, AI and jobs, final testing.
 
-Put names against A and B. If one of you knows the codebase better, that person should be B.
+Put names against A and B. B does the heavier, code-level work, so give B to the person who knows the codebase better.
 
 ## 1. Week-one checks (before any rewrite)
 
 | Check | Owner | Pass when |
 |---|---|---|
-| Next.js 16 runs in Lambda behind API Gateway and CloudFront | A | Landing page loads and one server action succeeds |
-| Yahoo reachable from Lambda in us-east-1 | B | 100 mixed-market requests succeed at the app's normal rate, including fundamentals |
+| Next.js 16 runs in Lambda behind API Gateway and CloudFront | A | Landing page loads and one server action succeeds (public pages passed; sign-up untested) |
+| Yahoo reachable from Lambda in us-east-1 | A | 100 mixed-market requests succeed at the app's normal rate, including fundamentals |
 | Bedrock model access | B | One JSON response from the chosen model |
 | SES identity and production-access request | A | Request submitted, demo addresses verified |
 | Baseline | both | `npm ci`, `npm run lint`, `npm test`, `npm run build` pass; screenshots of each feature on Vercel |
@@ -21,75 +21,51 @@ If the Yahoo check fails, stop and rethink market data before going further.
 
 **Yahoo check result (5 Dec 2026): passed.** A temporary Lambda in us-east-1 ran 118 requests three times (100 quotes plus candles, history, search, statements, fundamentals, news and SEC); all 354 succeeded. The function, role and logs were then deleted. This was a short test, not a sustained load test.
 
-## 2. Stages
+## 2. Two phases, one handover
 
-| # | Stage | A | B | Needs | Done when |
+**Phase 1 is person A.** Everything here can be built and tested without the new database, so A can finish it alone and then hand over the repository.
+**Phase 2 is person B.** B takes the repository exactly as A leaves it and carries on.
+
+| # | Step | Phase | Owner | What gets built | Done when |
 |---|---|---|---|---|---|
-| 1 | Repo and baseline | New repository, teammate access | Walk the parity checklist on Vercel | none | Baseline recorded |
-| 2 | AWS foundation | IAM users with MFA, region, budget alerts, SAM skeleton | Local DynamoDB for tests | 1 | Empty stack deploys; budget email received |
-| 3 | Data layer | S3 buckets, table definitions in SAM (reviewed with B) | Repository layer; port wallet, portfolio, watchlist, alerts | 2 | Ported tests pass locally |
-| 4 | Authentication | Cognito pool, `admin` group, sign-up/verify/login screens, token checks | User-record creation and welcome grant after confirmation | 2, 3 | New user verifies email, logs in, sees balance |
-| 5 | Backend and trading | Web Lambda packaging, per-function IAM roles | Trade Executor with transactions; orders (defect fixes come after parity) | 3, 4 | Concurrency test shows zero overspend or oversell |
-| 6 | API Gateway | Routes, authorizer, throttling, CORS, timeouts | Order ticket calls `/trade` | 4, 5 | Trade without a valid token is refused |
-| 7 | Market data and AI | IAM for Bedrock, alarms on errors | QuoteCache, Bedrock swap in `ai.ts`, scenario data to S3 | 5 | All AI features work and fall back cleanly |
-| 8 | Frontend delivery | Static assets to S3, cache invalidation | Regression pass over all pages | 6 | Full feature checklist passes on the AWS URL |
-| 9 | Edge and security | CloudFront, ACM, optional domain, WAF | Security tests, user isolation tests | 8 | HTTPS works; direct S3 access denied |
-| 10 | Jobs and monitoring | Dashboards, alarms, SNS | EventBridge schedules, email alerts | 5, 7 | Scheduled order fills; alarm email received |
-| 11 | CI/CD | GitHub Actions deploy with OIDC | Seed and data-import scripts | 2 onward (start early) | Clean deploy from a merge |
-| 12 | Test and cut over | Load test, rollback rehearsal | End-to-end tests, comparison with Vercel | all | Targets met; Vercel kept as fallback |
-
-A basic pipeline from stage 11 should exist as soon as stage 2 is done, so neither of you deploys by hand for long.
+| A1 | Foundation | 1 | A | Next.js 16.4.6 and AWS settings (**done**) | Pushed, CI passes |
+| A2 | Permanent web stack | 1 | A | SAM template: Lambda, API Gateway, S3 static files, CloudFront. Deployed as a `dev` stack with a throwaway database | Site loads on the AWS address; public pages and data endpoints work |
+| A3 | Security edge | 1 | A | WAF rate rule, API throttling, security headers check, certificate and domain only if you have one | Direct S3 access denied; throttling proven |
+| A4 | Auto-deploy and monitoring | 1 | A | GitHub Actions deploys to `dev` with OIDC (no stored keys); CloudWatch dashboard, alarms, SNS email | A push to main deploys; test alarm email arrives |
+| A5 | Cognito, standalone | 1 | A | User pool, `admin` group, SES production request submitted, sign-up, email verification and login tested; token-check code written with unit tests. **Not yet wired into the app** | A test user can sign up, verify and obtain a valid token |
+| A6 | Handover | 1 | A | Update `HANDOVER.md`, list every running resource, B runs the setup check | B can deploy and delete the stack |
+| B1 | DynamoDB | 2 | B | Tables and data layer; port wallet, portfolio, watchlist, alerts, orders, history, leaderboard, predictions | Existing tests pass against DynamoDB |
+| B2 | Cognito in the app | 2 | B | Replace the custom login with Cognito; create the account and $100,000 balance on first sign-in; migrate or reset existing users | New user verifies email, logs in, sees balance |
+| B3 | Trading | 2 | B | Trade Executor Lambda with conditional transactions, idempotency, API Gateway route and authorizer | Concurrency test shows zero overspend or oversell |
+| B4 | AI and jobs | 2 | B | Bedrock replaces Groq; EventBridge schedules; QuoteCache; email alerts | All AI features work with fallback; a scheduled order fills |
+| B5 | Final testing | 2 | B | Walk the parity checklist, security and load tests, fix audit defects as announced changes, comparison with Vercel, rollback rehearsal | Targets met; Vercel kept as fallback |
 
 ```mermaid
 flowchart LR
-  S1[1 Baseline] --> S2[2 Foundation]
-  S2 --> S3[3 Data]
-  S2 --> S11[11 CI/CD]
-  S3 --> S4[4 Auth]
-  S4 --> S5[5 Backend]
-  S5 --> S6[6 API] --> S8[8 Frontend] --> S9[9 Edge]
-  S5 --> S7[7 Data and AI] --> S10[10 Jobs and monitoring]
-  S9 --> S12[12 Cut over]
-  S10 --> S12
-  S11 --> S12
+  A1[A1 Foundation] --> A2[A2 Web stack] --> A3[A3 Security edge] --> A4[A4 Deploy + monitoring] --> A5[A5 Cognito standalone] --> A6[A6 Handover]
+  A6 --> B1[B1 DynamoDB] --> B2[B2 Cognito in app] --> B3[B3 Trading] --> B4[B4 AI + jobs] --> B5[B5 Testing]
 ```
 
-## 3. Rough timing
+**While A works,** B can prepare without touching A's files: request Bedrock model access, draft the DynamoDB table design for review, and read the audit and parity checklist. B should not edit the data layer until A has handed over, to avoid conflicts.
 
-| Block | Stages | Effort per person (estimate) |
+**Cost to confirm first:** WAF and a custom domain bill monthly even with no traffic. A confirms with you before enabling either.
+
+## 3. Rough timing (estimates, not measurements)
+
+| Phase | Steps | Effort |
 |---|---|---|
-| Checks and foundation | 1-2 | 2-3 days |
-| Data and auth | 3-4 | 4-6 days |
-| Backend, API, AI | 5-7 | 5-7 days |
-| Delivery, jobs, CI/CD | 8-11 | 3-4 days |
-| Testing, report, slides, demo | 12 | 4-5 days |
-
-That is about 3 to 4 weeks of steady work each. These are estimates, not measurements.
-
-**If you have less than about two weeks** (all features still ship; only the AWS re-platforming is reduced): do stages 1, 2, 5 (hosting), 8, 9, 4, 7 (Bedrock only) and 10, and keep the current Postgres for now. Move only trading to DynamoDB if time remains, and then move *all* data that a trade touches together. Never split one trade across two databases. Describe any AWS service not yet adopted as future work.
+| 1 (A) | A1-A6 | About 4-6 days |
+| 2 (B) | B1-B5 | About 9-12 days, plus the report and demo |
 
 ## 4. Working together
 - One shared AWS account with a separate IAM identity each; no shared root login.
-- Separate SAM stacks (`dev-a`, `dev-b`) and one `prod` stack. Delete idle stacks.
+- One `dev` stack while A builds. B may add a second stack for experiments. Delete idle stacks.
 - Short branches off `main`; the other person reviews every pull request.
-- Agree the repository-layer function signatures before stage 3 so A and B are not blocked.
-- After each stage, the builder explains it to the other. Both of you will be asked about everything.
+- A and B do not edit the same files at the same time: A works first, B starts after the A6 handover.
+- After each step, the builder explains it to the other. Both of you will be asked about everything.
 - Keep a one-line-per-decision log in the repo.
 
-## 5. Presentation split (14 slides)
-
-| Slides | Topic | Presenter |
-|---|---|---|
-| 1-3 | Problem, objectives, existing features | A |
-| 4-6 | Why migrate, current limits, target architecture | A |
-| 7-8 | Services, authentication and security | A |
-| 9-11 | Trade consistency, caching and events, AI coach | B |
-| 12 | Deployment and CI/CD | A |
-| 13-14 | Testing and performance, cost, trade-offs, demo | B |
-
-In the demo, B drives the app while A shows logs, metrics and records in the console, then swap for questions.
-
-## 6. How the three targets get measured
+## 5. How the three targets get measured
 
 | Target | Measurement |
 |---|---|
@@ -97,7 +73,7 @@ In the demo, B drives the app while A shows logs, metrics and records in the con
 | 90%+ fewer market API calls | `cacheHit / (cacheHit + upstreamCall)` custom metrics during the load test |
 | Zero overspend or oversell | 100 parallel orders against one account that can afford only some; then reconcile cash, holdings and ledger |
 
-## 7. Questions for you
+## 6. Questions for you
 
 1. When are the final submission and presentation?
 2. Who are the two people, given the diagram lists four members? Does the course need to be told?
@@ -107,5 +83,5 @@ In the demo, B drives the app while A shows logs, metrics and records in the con
 6. Which AWS account will you use, how old is it, and does it have course credits? What is your spending limit?
 7. Do you have or want a domain? Without one, skip Route 53 and use the CloudFront URL.
 
-## 8. Not yet produced
-Authentication, market-data, AI and CI/CD diagrams, the AWS resource reference, cost estimate, test plan detail, report, slides with notes, demo script and viva questions. Most depend on the decisions above and on what actually gets built.
+## 7. Not yet produced
+Authentication, market-data, AI and CI/CD diagrams, the AWS resource reference, cost estimate, test plan detail, report, demo script and viva questions. The presentation is deferred for now. Most depend on the decisions above and on what actually gets built.

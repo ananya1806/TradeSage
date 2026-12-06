@@ -65,15 +65,16 @@ Only one trial stack exists per account, so tell your teammate before deploying 
 - AWS CLI profile names differ per machine. The first owner uses `default`.
 
 ## Next steps
-1. Foundation: Next.js update, AWS settings and a permanent SAM template in the repo.
-2. DynamoDB. 3. Cognito. 4. Trade Lambda. 5. Bedrock, schedules, email.
-6. S3 static files, CloudFront, WAF. 7. Monitoring and deploy from GitHub. 8. Parity testing.
+Person A does phase 1, then hands over; person B does phase 2.
+- **A1 Foundation:** done.
+- **A2** permanent web stack, **A3** security edge, **A4** auto-deploy and monitoring, **A5** Cognito set up standalone, **A6** handover.
+- **B1** DynamoDB, **B2** Cognito in the app, **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
 
 In the repository this file lives in `aws-migration/handover/`. Details: `../01-existing-system-audit.md`, `../02-target-architecture.md`, `../03-roadmap-two-person-plan.md`, `../04-feature-parity-checklist.md`.
 
 ## Open questions
 - Deadline.
-- Names of the two people and who is A (platform) and B (data and logic).
+- Names of the two people and who is A (phase 1) and B (phase 2).
 - Final approval of decisions D1 to D7 in the architecture document.
 
 ## Handing over (do this each time)
