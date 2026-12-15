@@ -2,10 +2,10 @@
 
 **Goal: full replication.** Every feature on Vercel today must work on AWS, tracked in `04-feature-parity-checklist.md`. Work happens in a new repository.
 
-**Person A: phase 1.** Foundation, permanent web stack, security edge, auto-deploy and monitoring, Cognito set up on its own, then hands the repository over.
-**Person B: phase 2.** DynamoDB, Cognito in the app, trading, AI and jobs, final testing.
+**Person A:** phase 1 (foundation, web stack, security edge, auto-deploy and monitoring, Cognito set up on its own), then also B1 (DynamoDB) and B2 (Cognito in the app). **All done.**
+**Person B:** B3 trading, B4 AI and jobs, B5 final testing, plus the report, presentation and demo.
 
-Put names against A and B. B does the heavier, code-level work, so give B to the person who knows the codebase better.
+Put names against A and B.
 
 ## 1. Week-one checks (before any rewrite)
 
@@ -24,7 +24,7 @@ If the Yahoo check fails, stop and rethink market data before going further.
 ## 2. Two phases, one handover
 
 **Phase 1 is person A.** Everything here can be built and tested without the new database, so A can finish it alone and then hand over the repository.
-**Phase 2 is person B.** B takes the repository exactly as A leaves it and carries on.
+**Phase 2 is shared.** A built B1 and B2 before handing over; B takes the repository from there and does B3 to B5.
 
 | # | Step | Phase | Owner | What gets built | Done when |
 |---|---|---|---|---|---|
@@ -34,8 +34,8 @@ If the Yahoo check fails, stop and rethink market data before going further.
 | A4 | Auto-deploy and monitoring (**built; alarm email needs an address**) | 1 | A | GitHub Actions deploys to `dev` with OIDC (no stored keys); CloudWatch dashboard, alarms, SNS email | A push to main deploys; test alarm email arrives |
 | A5 | Cognito, standalone (**built; SES request needs a person**) | 1 | A | User pool, `admin` group, SES production request submitted, sign-up, email verification and login tested; token-check code written with unit tests. **Not yet wired into the app** | A test user can sign up, verify and obtain a valid token |
 | A6 | Handover (**written; B's own IAM user and first deploy still to do**) | 1 | A | Update `HANDOVER.md`, list every running resource, B runs the setup check | B can deploy and delete the stack |
-| B1 | DynamoDB (**built**) | 2 | B | Tables and data layer; port wallet, portfolio, watchlist, alerts, orders, history, leaderboard, predictions | Existing tests pass against DynamoDB |
-| B2 | Cognito in the app (**built**) | 2 | B | Replace the custom login with Cognito; create the account and $100,000 balance on first sign-in; migrate or reset existing users | New user verifies email, logs in, sees balance |
+| B1 | DynamoDB (**done**) | 2 | A | Tables and data layer; port wallet, portfolio, watchlist, alerts, orders, history, leaderboard, predictions | Existing tests pass against DynamoDB |
+| B2 | Cognito in the app (**done**) | 2 | A | Replace the custom login with Cognito; create the account and $100,000 balance on first sign-in; migrate or reset existing users | New user verifies email, logs in, sees balance |
 | B3 | Trading | 2 | B | Trade Executor Lambda with conditional transactions, idempotency, API Gateway route and authorizer | Concurrency test shows zero overspend or oversell |
 | B4 | AI and jobs | 2 | B | Bedrock replaces Groq; EventBridge schedules; QuoteCache; email alerts | All AI features work with fallback; a scheduled order fills |
 | B5 | Final testing | 2 | B | Walk the parity checklist, security and load tests, fix audit defects as announced changes, comparison with Vercel, rollback rehearsal | Targets met; Vercel kept as fallback |
@@ -46,7 +46,7 @@ flowchart LR
   A6 --> B1[B1 DynamoDB] --> B2[B2 Cognito in app] --> B3[B3 Trading] --> B4[B4 AI + jobs] --> B5[B5 Testing]
 ```
 
-**While A works,** B can prepare without touching A's files: request Bedrock model access, draft the DynamoDB table design for review, and read the audit and parity checklist. B should not edit the data layer until A has handed over, to avoid conflicts.
+**Before starting B3,** B should request Bedrock model access (needed for B4) and read the handover, audit and parity checklist.
 
 **Open before B5 load tests:** the Lambda concurrency limit is 10; an increase to 1000 was requested on 6 Dec 2026 and is pending.
 
@@ -56,8 +56,8 @@ flowchart LR
 
 | Phase | Steps | Effort |
 |---|---|---|
-| 1 (A) | A1-A6 | About 4-6 days |
-| 2 (B) | B1-B5 | About 9-12 days, plus the report and demo |
+| A | A1-A6, B1, B2 | Done |
+| B | B3-B5 | Several days, plus the report, presentation and demo |
 
 ## 4. Working together
 - One shared AWS account with a separate IAM identity each; no shared root login.
