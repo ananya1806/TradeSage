@@ -107,16 +107,17 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - AWS CLI profile names differ per machine. The first owner uses `default`.
 
 ## Next steps
-Person A does phase 1, then hands over; person B does phase 2.
+Person A did phase 1, B1 and B2, then handed over. Person B does B3, B4 and B5, plus the report, presentation and demo.
 - **A1 Foundation:** done. **A2 web stack:** done and checked (public pages, quotes, candles, search, static files; direct S3 access denied).
 - **A3** security edge: WAF rate rule deployed and proven (403 after a 2600-request burst); API throttle works; Lambda concurrency in this account is only 10, so ask AWS to raise it before load tests. **A4** deploy workflow, alarms and dashboard are built; **A5** Cognito pool, admin group and tested token check are built (not wired into the app); **A6** this handover.
-- **B1** DynamoDB: built, deployed and checked. **B2** Cognito in the app: built, deployed and checked (see How sign-in works). **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
+- **B1** DynamoDB (A): built, deployed and checked. **B2** Cognito in the app (A): built, deployed and checked (see How sign-in works).
+- **For B:** **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
 
 In the repository this file lives in `aws-migration/handover/`. Details: `../01-existing-system-audit.md`, `../02-target-architecture.md`, `../03-roadmap-two-person-plan.md`, `../04-feature-parity-checklist.md`.
 
 ## Open questions
 - Deadline.
-- Names of the two people and who is A (phase 1) and B (phase 2).
+- Names of the two people (A built phase 1, B1 and B2; B does B3 to B5).
 - Final approval of decisions D1 to D7 in the architecture document.
 
 ## Handing over (do this each time)
