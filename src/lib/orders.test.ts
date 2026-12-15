@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { alerts, orders, positions } from "@/db/schema";
+import { listPositions, listTrades } from "./store";
+import { getAccount, getLedger } from "./wallet";
 import type { Db } from "@/db";
 import { createTestDb, createTestUser, fixedFx, fixedQuote } from "@/test/db";
 import { executeTrade } from "./trading";
-import { cancelOrder, fillOrder, matchOrders, OrderError, placeBracket, placeOrder, shouldTrigger } from "./orders";
+import { cancelOrder, fillOrder, getOrder, matchOrders, OrderError, placeBracket, placeOrder, shouldTrigger } from "./orders";
 import { TradeError } from "./trading";
-import { evaluateAlerts } from "./alerts";
+import { evaluateAlerts, putAlert } from "./alerts";
 
 let db: Db;
 beforeEach(async () => {
@@ -31,7 +31,7 @@ describe("pending orders", () => {
     expect(o.status).toBe("open");
     const results = await Promise.all([fillOrder(db, o, 90, fixedQuote(90)), fillOrder(db, o, 90, fixedQuote(90))]);
     expect(results.sort()).toEqual(["filled", "skipped"]);
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos.quantity).toBe(2);
   });
 
@@ -52,8 +52,8 @@ describe("pending orders", () => {
     const [sl, tp] = await placeBracket(db, { userId, symbol: "AAPL", quantity: 10, stopLoss: 90, takeProfit: 120 }, fixedQuote(100));
     expect(sl.ocoGroup).toBe(tp.ocoGroup);
     expect(await fillOrder(db, tp, 121, fixedQuote(121))).toBe("filled");
-    const [after] = await db.select().from(orders).where(eq(orders.id, sl.id));
-    expect(after.status).toBe("cancelled");
+    const after = await getOrder(db, userId, sl.id);
+    expect(after?.status).toBe("cancelled");
   });
 
   it("marks orders rejected when funds are gone at fill time", async () => {
@@ -84,7 +84,7 @@ describe("market hours (after-market orders)", () => {
     expect(o.status).toBe("open");
     expect(await matchOrders(db, new Map([["AAPL", await fixedQuote(105, { closed: true })("AAPL")]]))).toBe(0);
     expect(await matchOrders(db, new Map([["AAPL", await fixedQuote(103)("AAPL")]]))).toBe(1);
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos).toMatchObject({ quantity: 2, costNative: 206 });
   });
   it("does not trigger limit orders on a closed market's stale price", async () => {
@@ -97,7 +97,7 @@ describe("market hours (after-market orders)", () => {
 describe("alerts", () => {
   it("fires once when the price crosses", async () => {
     const userId = await createTestUser(db, 1_000_000);
-    await db.insert(alerts).values({ userId, symbol: "AAPL", condition: "above", price: 110 });
+    await putAlert(db, { id: crypto.randomUUID(), userId, symbol: "AAPL", condition: "above", price: 110, note: null, status: "active", triggeredPrice: null, triggeredAt: null, seen: false, createdAt: new Date() });
     const q = await fixedQuote(105)("AAPL");
     expect(await evaluateAlerts(db, new Map([["AAPL", q]]))).toBe(0);
     const q2 = await fixedQuote(111)("AAPL");

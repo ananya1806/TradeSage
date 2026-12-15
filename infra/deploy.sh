@@ -20,7 +20,7 @@ cd "$ROOT"
 npm ci --no-audit --no-fund
 npm run lint
 npm test
-DATABASE_URL=pglite://./.data/ci AUTH_SECRET=build-only-placeholder-build-only-placeholder npm run build
+AUTH_SECRET=build-only-placeholder-build-only-placeholder npm run build
 
 # Assemble the function folder outside the checkout.
 rm -rf "$BUILD"; mkdir -p "$BUILD/fn"
@@ -29,7 +29,6 @@ cp -R .next/standalone/. "$FN/"
 mkdir -p "$FN/.next"; cp -R .next/static "$FN/.next/static"
 [ -d public ] && cp -R public "$FN/public"
 rm -rf "$FN"/node_modules/@img/sharp-darwin* "$FN"/node_modules/@img/sharp-libvips-darwin* "$FN/.data"
-DATABASE_URL="pglite://$FN/seed-db" npm run db:migrate
 cp infra/run.sh "$FN/run.sh"; chmod +x "$FN/run.sh"
 cp infra/template.yaml "$BUILD/template.yaml"
 
@@ -44,7 +43,7 @@ if [ -z "$AUTH_SECRET" ]; then
 fi
 
 cd "$BUILD"
-sam deploy --template-file template.yaml --stack-name "$STACK" --s3-bucket "$ARTIFACTS" \
+sam deploy --region "$AWS_REGION" --template-file template.yaml --stack-name "$STACK" --s3-bucket "$ARTIFACTS" \
   --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset \
   --tags project=tradesage stage="$STAGE" \
   --parameter-overrides "StageName=$STAGE" "AuthSecret=$AUTH_SECRET" ${ALERT_EMAIL:+"AlertEmail=$ALERT_EMAIL"}

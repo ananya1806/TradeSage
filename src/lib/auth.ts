@@ -4,9 +4,9 @@ import { redirect } from "next/navigation";
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { SignJWT, jwtVerify } from "jose";
-import { and, count, eq, gt } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
-import { loginAttempts, users } from "@/db/schema";
+import { countQuery, getItem, newId, nowIso, putItem, timeKey } from "@/db/dynamo";
+import type { UserItem } from "@/db/rows";
 
 const scrypt = promisify(scryptCb) as (
   password: string,
@@ -93,18 +93,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const userId = await userIdFromCookie();
   if (!userId) return null;
   const db = await getDb();
-  const [row] = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      role: users.role,
-      tier: users.tier,
-      disabled: users.disabled,
-    })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
+  const row = await getItem<UserItem>(db, "users", { id: userId });
   if (!row || row.disabled) return null;
   return { id: row.id, email: row.email, name: row.name, role: row.role, tier: row.tier };
 });
@@ -134,13 +123,16 @@ const LOGIN_MAX_ATTEMPTS = 8;
 /** Database-backed login throttle so it holds across serverless instances. */
 export async function isLoginRateLimited(db: Db, key: string): Promise<boolean> {
   const since = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000);
-  const [row] = await db
-    .select({ n: count() })
-    .from(loginAttempts)
-    .where(and(eq(loginAttempts.key, key), gt(loginAttempts.createdAt, since)));
-  return (row?.n ?? 0) >= LOGIN_MAX_ATTEMPTS;
+  const n = await countQuery(db, "loginAttempts", "#k = :k AND #sk > :since", {
+    ExpressionAttributeNames: { "#k": "key", "#sk": "sk" },
+    values: { ":k": key, ":since": since.toISOString() },
+    ConsistentRead: true,
+  });
+  return n >= LOGIN_MAX_ATTEMPTS;
 }
 
 export async function recordLoginAttempt(db: Db, key: string): Promise<void> {
-  await db.insert(loginAttempts).values({ key });
+  const at = nowIso();
+  // Old attempts delete themselves a day later (DynamoDB TTL).
+  await putItem(db, "loginAttempts", { key, sk: timeKey(at, newId()), createdAt: at, expiresAt: Math.floor(Date.now() / 1000) + 86_400 });
 }

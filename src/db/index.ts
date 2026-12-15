@@ -1,41 +1,42 @@
-import type { PgDatabase } from "drizzle-orm/pg-core";
-import { schema } from "./schema";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { tableName, type TableKey } from "./tables";
 
 /**
- * Any Drizzle Postgres database. The same queries run against a hosted Postgres
- * (node-postgres) in production and an embedded PGlite database in local dev and tests.
+ * The app's handle on DynamoDB: a document client plus the physical name of each table.
+ * Every data function takes one of these, so tests can pass a handle to DynamoDB Local.
  */
-export type Db = PgDatabase<any, typeof schema, any>;
+export type Db = {
+  doc: DynamoDBDocumentClient;
+  client: DynamoDBClient;
+  prefix: string;
+  t: (key: TableKey) => string;
+};
 
-type Global = typeof globalThis & { __tradesageDb?: Promise<Db> };
-const g = globalThis as Global;
-
-async function connect(url: string): Promise<Db> {
-  if (url.startsWith("pglite:")) {
-    const { PGlite } = await import("@electric-sql/pglite");
-    const { drizzle } = await import("drizzle-orm/pglite");
-    // pglite://./.data/dev  ->  ./.data/dev (on-disk embedded database directory)
-    const client = new PGlite(url.replace(/^pglite:\/\//, ""));
-    return drizzle({ client, schema }) as unknown as Db;
-  }
-  const { default: pg } = await import("pg");
-  const { drizzle } = await import("drizzle-orm/node-postgres");
-  const pool = new pg.Pool({
-    connectionString: url,
-    max: 5,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 5_000,
-    ssl: url.includes("localhost") ? false : { rejectUnauthorized: true },
+export function makeDb(prefix: string, opts: { endpoint?: string; region?: string } = {}): Db {
+  const client = new DynamoDBClient({
+    region: opts.region ?? process.env.AWS_REGION ?? "us-east-1",
+    ...(opts.endpoint ? { endpoint: opts.endpoint } : {}),
   });
-  return drizzle({ client: pool, schema }) as unknown as Db;
+  const doc = DynamoDBDocumentClient.from(client, {
+    marshallOptions: { removeUndefinedValues: true, convertClassInstanceToMap: false },
+  });
+  return { doc, client, prefix, t: (key) => tableName(prefix, key) };
 }
 
-/** Lazily created singleton so hot reloads and serverless warm starts reuse one connection pool. */
-export function getDb(): Promise<Db> {
+type Global = typeof globalThis & { __tradesageDb?: Db };
+const g = globalThis as Global;
+
+/**
+ * Lazily created singleton, reused across warm Lambda invocations.
+ * TABLE_PREFIX names the tables (for example `tradesage-dev`); DYNAMODB_ENDPOINT points at
+ * DynamoDB Local during development and is left unset on AWS.
+ */
+export async function getDb(): Promise<Db> {
   if (!g.__tradesageDb) {
-    const url = process.env.DATABASE_URL;
-    if (!url) throw new Error("DATABASE_URL is not set");
-    g.__tradesageDb = connect(url);
+    const prefix = process.env.TABLE_PREFIX;
+    if (!prefix) throw new Error("TABLE_PREFIX is not set");
+    g.__tradesageDb = makeDb(prefix, { endpoint: process.env.DYNAMODB_ENDPOINT || undefined });
   }
   return g.__tradesageDb;
 }

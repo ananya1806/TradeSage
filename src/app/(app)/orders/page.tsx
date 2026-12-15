@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
 import { requireUser } from "@/lib/auth";
 import { getDb } from "@/db";
-import { trades } from "@/db/schema";
+import { listTrades } from "@/lib/store";
 import { listOrders, matchOrdersForUser } from "@/lib/orders";
 import { formatPrice, formatQty } from "@/lib/money";
 import { formatDateTime } from "@/lib/ui";
@@ -22,7 +21,7 @@ export default async function OrdersPage() {
     listOrders(db, user.id, "open"),
     listOrders(db, user.id, "closed"),
     // Instant market orders never become "orders", so their fills are listed here too.
-    db.select().from(trades).where(and(eq(trades.userId, user.id), eq(trades.orderType, "market"))).orderBy(desc(trades.createdAt)).limit(100),
+    listTrades(db, user.id, { orderType: "market", limit: 100 }),
   ]);
   const queued = new Set(closed.map((o) => o.tradeId).filter(Boolean));
   const history = [

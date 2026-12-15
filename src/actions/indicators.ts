@@ -1,10 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { customIndicators } from "@/db/schema";
+import { addIndicator, listIndicators, removeIndicator } from "@/lib/store";
 import { countActionsToday, logActivity } from "@/lib/activity";
 import { draftIndicator } from "@/lib/aiDraft";
 import { getCurrentUser } from "@/lib/auth";
@@ -27,9 +26,8 @@ export async function saveCustomIndicatorAction(_: FormState, formData: FormData
   const err = validateFormula(parsed.data.formula);
   if (err) return { error: err };
   const db = await getDb();
-  const [{ n }] = await db.select({ n: count() }).from(customIndicators).where(eq(customIndicators.userId, user.id));
-  if (n >= LIMITS.maxCustomIndicators) return { error: `You can save up to ${LIMITS.maxCustomIndicators} custom indicators.` };
-  await db.insert(customIndicators).values({ userId: user.id, ...parsed.data });
+  if ((await listIndicators(db, user.id)).length >= LIMITS.maxCustomIndicators) return { error: `You can save up to ${LIMITS.maxCustomIndicators} custom indicators.` };
+  await addIndicator(db, user.id, parsed.data);
   revalidatePath("/", "layout");
   return { ok: `Saved "${parsed.data.name}". Turn it on from the list.` };
 }
@@ -38,7 +36,7 @@ export async function deleteCustomIndicatorAction(formData: FormData): Promise<v
   const user = await getCurrentUser();
   const id = z.uuid().safeParse(formData.get("id"));
   if (!user || !id.success) return;
-  await (await getDb()).delete(customIndicators).where(and(eq(customIndicators.id, id.data), eq(customIndicators.userId, user.id)));
+  await removeIndicator(await getDb(), user.id, id.data);
   revalidatePath("/", "layout");
 }
 

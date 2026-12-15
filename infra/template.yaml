@@ -2,8 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: TradeSage web stack (Next.js on Lambda behind API Gateway and CloudFront, static files in S3).
 
-# A2 scope: hosting only. The database is a throwaway embedded Postgres inside each Lambda
-# instance, so accounts and trades do not persist. DynamoDB and Cognito replace it in later steps.
+# Data lives in DynamoDB (tables below). Login is still the app's own until Cognito is wired in.
 
 Parameters:
   StageName:
@@ -91,6 +90,256 @@ Resources:
         SigningBehavior: always
         SigningProtocol: sigv4
 
+  # DynamoDB tables (same definitions as src/db/tables.ts; a test keeps them in step).
+  # Pay per request: no charge while idle. Deleting the stack deletes the tables and their data.
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-users"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: id, KeyType: HASH }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  EmailsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-emails"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: email, AttributeType: S }
+      KeySchema:
+        - { AttributeName: email, KeyType: HASH }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  PositionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-positions"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: symbol, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: symbol, KeyType: RANGE }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  TradesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-trades"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  LedgerTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-ledger"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-orders"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+        - { AttributeName: openSymbol, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: open-by-symbol
+          KeySchema: [{ AttributeName: openSymbol, KeyType: HASH }, { AttributeName: createdAt, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  AlertsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-alerts"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+        - { AttributeName: activeSymbol, AttributeType: S }
+        - { AttributeName: createdAt, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: active-by-symbol
+          KeySchema: [{ AttributeName: activeSymbol, KeyType: HASH }, { AttributeName: createdAt, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  WatchlistTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-watchlist"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: symbol, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: symbol, KeyType: RANGE }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  IndicatorsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-indicators"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  PredictionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-predictions"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+        - { AttributeName: pending, AttributeType: S }
+        - { AttributeName: resolveAt, AttributeType: S }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: pending-by-due
+          KeySchema: [{ AttributeName: pending, KeyType: HASH }, { AttributeName: resolveAt, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  ScenariosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-scenarios"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: userId, AttributeType: S }
+        - { AttributeName: id, AttributeType: S }
+        - { AttributeName: scenario, AttributeType: S }
+        - { AttributeName: returnPct, AttributeType: N }
+      KeySchema:
+        - { AttributeName: userId, KeyType: HASH }
+        - { AttributeName: id, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: by-scenario
+          KeySchema: [{ AttributeName: scenario, KeyType: HASH }, { AttributeName: returnPct, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  ActivityTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-activity"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: owner, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+        - { AttributeName: feed, AttributeType: S }
+      KeySchema:
+        - { AttributeName: owner, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: feed
+          KeySchema: [{ AttributeName: feed, KeyType: HASH }, { AttributeName: sk, KeyType: RANGE }]
+          Projection: { ProjectionType: ALL }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  SettingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-settings"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: key, AttributeType: S }
+      KeySchema:
+        - { AttributeName: key, KeyType: HASH }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
+  LoginAttemptsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-login-attempts"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: key, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: key, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
   WebLogs:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -126,6 +375,24 @@ Resources:
       Timeout: 29
       Layers:
         - !Sub "arn:aws:lambda:${AWS::Region}:753240598075:layer:LambdaAdapterLayerArm64:28"
+      Policies:
+        - Statement:
+            - Sid: AppTables
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:Scan
+                - dynamodb:BatchGetItem
+                - dynamodb:BatchWriteItem
+                - dynamodb:ConditionCheckItem
+                - dynamodb:DescribeTable
+              Resource:
+                - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tradesage-${StageName}-*"
+                - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tradesage-${StageName}-*/index/*"
       Environment:
         Variables:
           AWS_LAMBDA_EXEC_WRAPPER: /opt/bootstrap
@@ -134,7 +401,7 @@ Resources:
           PORT: "3000"
           HOSTNAME: 0.0.0.0
           NODE_ENV: production
-          DATABASE_URL: pglite:///tmp/db
+          TABLE_PREFIX: !Sub "tradesage-${StageName}"
           AUTH_SECRET: !Ref AuthSecret
       Events:
         Root: { Type: Api, Properties: { RestApiId: !Ref Api, Path: /, Method: any } }

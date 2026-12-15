@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { getDb } from "@/db";
-import { positions } from "@/db/schema";
+import { getPosition } from "@/lib/store";
 import { requireUser } from "@/lib/auth";
 import { getCandles, normalizeSymbol } from "@/lib/market";
 import { getQuoteOr404 } from "@/lib/market/server";
@@ -35,7 +34,7 @@ export default async function AnalyzePage({ params, searchParams }: { params: Pr
     getCandles(symbol, "1D"),
     getCandles(symbol, "15m"),
     getCandles(symbol, "1W"),
-    db.select().from(positions).where(and(eq(positions.userId, user.id), eq(positions.symbol, symbol))).limit(1),
+    getPosition(db, user.id, symbol).then((r) => (r ? [r] : [])),
     hasFundamentals(symbol) ? getFundamentals(symbol) : Promise.resolve(null),
   ]);
   const headlines = await getHeadlines(symbol, quote.name, 8);

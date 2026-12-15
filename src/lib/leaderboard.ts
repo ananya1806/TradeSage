@@ -1,12 +1,11 @@
-import { eq } from "drizzle-orm";
 import type { Db } from "@/db";
-import { accounts, positions, trades, users } from "@/db/schema";
+import { scanAll } from "@/db/dynamo";
+import type { UserItem } from "@/db/rows";
 import { getQuotes } from "./market";
 import { getFxRate } from "./market/fx";
 import { getNetDepositsCents } from "./wallet";
 import { getPortfolioSeries } from "./portfolio";
 import { dailyReturns, riskMetrics } from "./risk";
-import { sql } from "drizzle-orm";
 
 export type LeaderRow = { userId: string; name: string; returnPct: number; trades: number; positions: number; sharpe: number | null; maxDrawdownPct: number | null; weekReturnPct: number | null };
 
@@ -16,16 +15,14 @@ const TTL = 5 * 60_000;
 /** Ranks traders by total return on what they were given, refreshed every five minutes. */
 export async function getLeaderboard(db: Db): Promise<LeaderRow[]> {
   if (cache && Date.now() - cache.at < TTL) return cache.rows;
-  const people = await db
-    .select({ id: users.id, name: users.name, cash: accounts.cashCents, currency: accounts.currency })
-    .from(users)
-    .innerJoin(accounts, eq(accounts.userId, users.id))
-    .where(eq(users.disabled, false))
-    .limit(500);
-  const pos = await db.select().from(positions);
+  // Scans: the leaderboard needs everyone, and it is cached for five minutes.
+  const people = (await scanAll<UserItem>(db, "users"))
+    .filter((u) => !u.disabled && u.cashCents !== undefined)
+    .slice(0, 500)
+    .map((u) => ({ id: u.id, name: u.name, cash: u.cashCents as number, currency: u.currency ?? "USD", trades: u.tradeCount ?? 0 }));
+  const pos = await scanAll<{ userId: string; symbol: string; quantity: number }>(db, "positions");
   const quotes = await getQuotes([...new Set(pos.map((p) => p.symbol))]);
-  const tradeCounts = await db.select({ userId: trades.userId, n: sql<number>`count(*)::int` }).from(trades).groupBy(trades.userId);
-  const countOf = new Map(tradeCounts.map((t) => [t.userId, t.n]));
+  const countOf = new Map(people.map((p) => [p.id, p.trades]));
 
   const rows: LeaderRow[] = [];
   for (const p of people) {

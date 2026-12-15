@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { desc, eq, ilike, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { accounts, activityLog, orders, trades, users } from "@/db/schema";
+import { adminCounts, listUsers, recentActivity } from "@/lib/store";
 import { getSignupGrantCents } from "@/lib/wallet";
 import { getPredictionStats } from "@/lib/predictions";
 import { formatMoney, formatMoneyCompact } from "@/lib/money";
@@ -16,24 +15,26 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const q = ((await searchParams).q ?? "").trim().slice(0, 80);
   const db = await getDb();
   const dayAgo = new Date(Date.now() - 86_400_000);
-  const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
+  const needle = q.toLowerCase();
 
-  const [[totals], byCurrency, [tradeTotals], [openOrders], grant, predStats, rows, feed] = await Promise.all([
-    db.select({ users: sql<number>`count(*)::int`, active: sql<number>`count(*) filter (where ${users.lastLoginAt} >= ${dayAgo})::int` }).from(users),
-    db.select({ currency: accounts.currency, cash: sql<number>`coalesce(sum(${accounts.cashCents}),0)::float8`, n: sql<number>`count(*)::int` }).from(accounts).groupBy(accounts.currency),
-    db.select({ day: sql<number>`count(*) filter (where ${trades.createdAt} >= ${dayAgo})::int`, all: sql<number>`count(*)::int` }).from(trades),
-    db.select({ n: sql<number>`count(*) filter (where ${orders.status} = 'open')::int` }).from(orders),
-    getSignupGrantCents(db),
-    getPredictionStats(db, null),
-    db
-      .select({ id: users.id, name: users.name, email: users.email, role: users.role, disabled: users.disabled, lastLoginAt: users.lastLoginAt, cash: accounts.cashCents, currency: accounts.currency })
-      .from(users)
-      .leftJoin(accounts, eq(accounts.userId, users.id))
-      .where(q ? or(ilike(users.email, like), ilike(users.name, like)) : undefined)
-      .orderBy(desc(users.createdAt))
-      .limit(100),
-    db.select().from(activityLog).orderBy(desc(activityLog.createdAt)).limit(15),
-  ]);
+  const [everyone, counts, grant, predStats, feed] = await Promise.all([listUsers(db), adminCounts(db, dayAgo), getSignupGrantCents(db), getPredictionStats(db, null), recentActivity(db, 15)]);
+  const totals = { users: everyone.length, active: everyone.filter((u) => u.lastLoginAt && u.lastLoginAt >= dayAgo).length };
+  const cashBy = new Map<string, { cash: number; n: number }>();
+  for (const u of everyone) {
+    if (u.currency == null) continue;
+    const c = cashBy.get(u.currency) ?? { cash: 0, n: 0 };
+    c.cash += u.cashCents ?? 0;
+    c.n++;
+    cashBy.set(u.currency, c);
+  }
+  const byCurrency = [...cashBy.entries()].map(([currency, c]) => ({ currency, ...c }));
+  const tradeTotals = { day: counts.tradesDay, all: counts.tradesAll };
+  const openOrders = { n: counts.openOrders };
+  const rows = everyone
+    .filter((u) => !needle || u.email.toLowerCase().includes(needle) || u.name.toLowerCase().includes(needle))
+    .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
+    .slice(0, 100)
+    .map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, disabled: u.disabled, lastLoginAt: u.lastLoginAt, cash: u.cashCents, currency: u.currency }));
 
   return (
     <div className="space-y-6">

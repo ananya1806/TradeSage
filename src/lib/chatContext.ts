@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
 import type { Db } from "@/db";
-import { orders, watchlist } from "@/db/schema";
+import { listWatchlist } from "./store";
+import { userOrders } from "./orders";
 import { analyzeHorizon } from "./analysis";
 import { getCandles, getQuote, getQuotes } from "./market";
 import { INSTRUMENTS, dataDelayMinutes } from "./market/catalog";
@@ -93,8 +93,8 @@ export async function buildChatContext(db: Db, userId: string, message: string, 
 
   const [summary, watch, open] = await Promise.all([
     getPortfolioSummary(db, userId).catch(() => null),
-    db.select({ symbol: watchlist.symbol }).from(watchlist).where(eq(watchlist.userId, userId)).limit(40),
-    db.select({ symbol: orders.symbol, side: orders.side, type: orders.type, qty: orders.quantity, price: orders.triggerPrice }).from(orders).where(eq(orders.userId, userId)).limit(200),
+    listWatchlist(db, userId, 40),
+    userOrders(db, userId).then((rows) => rows.slice(0, 200).map((o) => ({ symbol: o.symbol, side: o.side, type: o.type, qty: o.quantity, price: o.triggerPrice }))),
   ]);
   const held = summary?.holdings.map((h) => h.symbol.toUpperCase()) ?? [];
   const symbols = detectSymbols(message, pageSym, [...held, ...watch.map((w) => w.symbol.toUpperCase())]);

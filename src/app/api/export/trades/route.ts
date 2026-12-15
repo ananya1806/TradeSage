@@ -1,6 +1,5 @@
-import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { trades } from "@/db/schema";
+import { listTrades } from "@/lib/store";
 import { getCurrentUser } from "@/lib/auth";
 import { csvResponse, toCsv } from "@/lib/csv";
 import { getAccount } from "@/lib/wallet";
@@ -10,7 +9,7 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user) return new Response("Please log in.", { status: 401 });
   const db = await getDb();
-  const [rows, account] = await Promise.all([db.select().from(trades).where(eq(trades.userId, user.id)).orderBy(desc(trades.createdAt)), getAccount(db, user.id)]);
+  const [rows, account] = await Promise.all([listTrades(db, user.id), getAccount(db, user.id)]);
   const csv = toCsv(
     ["Date (UTC)", "Symbol", "Side", "Order type", "Quantity", "Price", "Price currency", "FX rate to account", "Total", "Account currency", "Realised P&L"],
     rows.map((t) => [

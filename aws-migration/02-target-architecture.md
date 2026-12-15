@@ -1,4 +1,4 @@
-# TradeSage: recommended AWS target (proposed, nothing deployed yet)
+# TradeSage: AWS target architecture
 
 ## 1. The conflict to resolve first
 
@@ -93,29 +93,36 @@ sequenceDiagram
   L->>L: emit latency, error and cache-hit metrics
 ```
 
-## 5. DynamoDB design (first draft)
+## 5. DynamoDB design (built in B1)
+
+Defined in `src/db/tables.ts` and `infra/template.yaml` (a test keeps them identical). All tables are pay per request and encrypted. Names are `tradesage-<stage>-<table>`.
 
 | Table | Partition key / sort key | Index | Replaces |
 |---|---|---|---|
-| Portfolios | `userId` | none | `users` profile fields, `accounts` (cash, currency, version, positionCount) |
-| Holdings | `userId` / `symbol` | none | `positions` |
-| Transactions | `userId` / `TRADE#time#id` or `LEDGER#time#id` | none | `trades`, `cash_ledger` |
-| Orders | `userId` / `orderId` | sparse GSI on `openSymbol` | `orders` |
-| Alerts | `userId` / `alertId` | sparse GSI on `activeSymbol` | `alerts` |
-| UserItems | `userId` / `WATCH#symbol`, `INDICATOR#id` | none | `watchlist`, `custom_indicators` |
-| Predictions | `userId` / `time#id` | sparse GSI on due date | `predictions` |
-| ScenarioResults | `userId` / `scenario#time` | GSI `scenario` / `returnPct` | `scenario_results` |
-| Leaderboard | `board` / `userId` | GSI `board` / `score` | in-memory computation |
-| Snapshots | `userId` / `date` | none | new |
-| QuoteCache | `symbol` | TTL | in-memory map |
-| Activity | `userId` / `time#id` | TTL | `activity_log` |
-| Counters | `userId#action#day` | TTL | AI quota counting |
-| Config | `key` | none | `settings` |
-| Idempotency | `userId#requestId` | TTL | new |
+| users | `id` | none | `users` and `accounts`: profile, password hash, cash, currency, `version`, `positionCount`, `tradeCount`, `currencyEpoch` |
+| emails | `email` | none | the unique constraint on `users.email` |
+| positions | `userId` / `symbol` | none | `positions` |
+| trades | `userId` / `<ISO time>#<id>` | none | `trades` |
+| ledger | `userId` / `<ISO time>#<id>` | none | `cash_ledger` |
+| orders | `userId` / `id` | sparse `open-by-symbol` (`openSymbol`, `createdAt`) | `orders` |
+| alerts | `userId` / `id` | sparse `active-by-symbol` (`activeSymbol`, `createdAt`) | `alerts` |
+| watchlist | `userId` / `symbol` | none | `watchlist` |
+| indicators | `userId` / `id` | none | `custom_indicators` |
+| predictions | `userId` / `id` | sparse `pending-by-due` (`pending`, `resolveAt`) | `predictions` |
+| scenarios | `userId` / `id` | `by-scenario` (`scenario`, `returnPct`) | `scenario_results` |
+| activity | `owner` / `<ISO time>#<id>` | `feed` (`feed`, `sk`) | `activity_log` |
+| settings | `key` | none | `settings` |
+| login-attempts | `key` / `<ISO time>#<id>` | none, TTL `expiresAt` | `login_attempts` |
 
-`password_hash` and `login_attempts` disappear with Cognito. Every user-owned key starts from the verified token's user ID, never from request input.
+**How a trade stays safe without row locks:** the user item carries a `version`. A trade reads the user item and position, then writes cash, position, trade, ledger entry and audit entry in one `TransactWriteItems` call, conditional on the version being unchanged. A concurrent trade bumps the version, so the loser retries on fresh data (up to 40 times with a short random wait). The existing tests for 20 parallel buys and 10 parallel sells pass.
 
-**Existing users:** decide whether production data matters. If it is only test data, start empty. If not, export Postgres to JSON, import to DynamoDB, and use a Cognito user-migration trigger that verifies the old scrypt hash on first sign-in.
+**Sparse indexes:** an order has `openSymbol` only while open, an alert has `activeSymbol` only while active, a prediction has `pending` only until resolved. The index therefore holds exactly the items the matcher and the sweep need.
+
+**Scans:** only the admin console, leaderboard, time-travel summaries and platform-wide prediction accuracy scan tables. That is fine at course scale and would need counters or aggregates at larger scale.
+
+**Not yet built:** QuoteCache, Counters and Idempotency tables (B3 and B4). `password_hash` and `login-attempts` disappear when Cognito is wired in (B2).
+
+**Behaviour change:** account reset and user deletion are no longer a single transaction (DynamoDB transactions hold at most 100 items). History is deleted in batches, then the fresh balance is written in one transaction. If a reset stops part-way, running it again finishes it.
 
 ## 6. Existing versus proposed
 

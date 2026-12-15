@@ -1,6 +1,5 @@
-import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { watchlist } from "@/db/schema";
+import { listWatchlist } from "@/lib/store";
 import { requireUser } from "@/lib/auth";
 import { findInstrument } from "@/lib/market";
 import { liveQuotes } from "@/lib/serverQuotes";
@@ -13,7 +12,7 @@ export const metadata = { title: "Watchlist" };
 
 export default async function WatchlistPage() {
   const user = await requireUser();
-  const rows = await (await getDb()).select().from(watchlist).where(eq(watchlist.userId, user.id)).orderBy(desc(watchlist.createdAt));
+  const rows = await await listWatchlist(await getDb(), user.id);
   const initial = await liveQuotes(rows.map((r) => r.symbol));
   return (
     <div className="space-y-4">

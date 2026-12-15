@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { watchlist } from "@/db/schema";
+import { listWatchlist } from "@/lib/store";
 import { requireUser } from "@/lib/auth";
 import { getPortfolioSeries, getPortfolioSummary } from "@/lib/portfolio";
 import { listOrders, matchOrdersForUser } from "@/lib/orders";
@@ -30,7 +29,7 @@ export default async function Dashboard() {
     getPortfolioSummary(db, user.id),
     getPortfolioSeries(db, user.id, 180),
     listOrders(db, user.id, "open", 6),
-    db.select().from(watchlist).where(eq(watchlist.userId, user.id)).orderBy(desc(watchlist.createdAt)).limit(8),
+    listWatchlist(db, user.id, 8),
     getPredictionStats(db, user.id),
   ]);
   const cur = s.currency;

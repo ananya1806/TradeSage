@@ -9,6 +9,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      # AWS's own DynamoDB emulator; the data tests run against it.
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ["8000:8000"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,11 +23,12 @@ jobs:
       - run: npm ci
       - name: Type-check
         run: npm run lint
-      - name: Unit and engine tests (embedded Postgres)
+      - name: Unit and data tests (DynamoDB Local)
         run: npm test
+        env:
+          DYNAMODB_ENDPOINT: http://localhost:8000
       - name: Production build
         run: npm run build
         env:
-          # Dummy values: the build never connects to a database or signs a real session.
-          DATABASE_URL: pglite://./.data/ci
+          # Dummy value: the build never signs a real session.
           AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only-secret

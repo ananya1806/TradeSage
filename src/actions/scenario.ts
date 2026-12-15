@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { scenarioResults } from "@/db/schema";
+import { addScenarioResult } from "@/lib/store";
 import { getCurrentUser } from "@/lib/auth";
 import { findScenario, replayScenario, type ScenarioReport } from "@/lib/scenarios";
 import { coversScenario, loadScenarioData } from "@/lib/scenarioData";
@@ -41,7 +41,7 @@ export async function submitScenarioAction(scenarioId: string, rawTrades: unknow
   );
   const report = replayScenario({ ...s, symbols }, closes, data.days.length, parsed.data);
   const db = await getDb();
-  await db.insert(scenarioResults).values({ userId: user.id, scenario: s.id, returnPct: report.returnPct, benchmarkPct: report.benchmarkPct, maxDrawdownPct: report.maxDrawdownPct, trades: report.trades });
+  await addScenarioResult(db, { userId: user.id, scenario: s.id, returnPct: report.returnPct, benchmarkPct: report.benchmarkPct, maxDrawdownPct: report.maxDrawdownPct, trades: report.trades });
   await logActivity(db, { userId: user.id, action: "scenario.finished", detail: { scenario: s.id, returnPct: report.returnPct, trades: report.trades } });
   const ai = await coachSummary(
     report.notes.map((n) => ({ tone: "warn", title: "Scenario observation", detail: n })),

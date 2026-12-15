@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db";
-import { cashLedger, trades } from "@/db/schema";
+import { listTrades } from "@/lib/store";
 import { requireUser } from "@/lib/auth";
 import { getLedger } from "@/lib/wallet";
 import { formatMoney, formatPrice, formatQty, formatSignedMoney } from "@/lib/money";
@@ -20,10 +19,10 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
   const tab = (await searchParams).tab === "cash" ? "cash" : "trades";
   const db = await getDb();
   const [tradeRows, ledger, tradeCurrencies] = await Promise.all([
-    tab === "trades" ? db.select().from(trades).where(eq(trades.userId, user.id)).orderBy(desc(trades.createdAt)).limit(500) : Promise.resolve([]),
+    tab === "trades" ? listTrades(db, user.id, { limit: 500 }) : Promise.resolve([]),
     tab === "cash" ? getLedger(db, user.id, 500) : Promise.resolve([]),
     tab === "trades"
-      ? db.select({ tradeId: cashLedger.tradeId, currency: cashLedger.currency }).from(cashLedger).where(and(eq(cashLedger.userId, user.id), isNotNull(cashLedger.tradeId)))
+      ? getLedger(db, user.id, 100_000).then((rows) => rows.filter((r) => r.tradeId).map((r) => ({ tradeId: r.tradeId, currency: r.currency })))
       : Promise.resolve([]),
   ]);
   // Totals are in the account currency at the time of each trade.

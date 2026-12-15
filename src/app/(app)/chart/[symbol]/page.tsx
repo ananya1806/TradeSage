@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, desc, eq } from "drizzle-orm";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { getDb } from "@/db";
-import { customIndicators, orders, positions, trades } from "@/db/schema";
+import { getPosition, listIndicators, listTrades } from "@/lib/store";
+import { userOrders } from "@/lib/orders";
 import { requireUser } from "@/lib/auth";
 import { getCandles, normalizeSymbol } from "@/lib/market";
 import { getQuoteOr404 } from "@/lib/market/server";
@@ -30,10 +30,10 @@ export default async function ChartPage({ params }: { params: Promise<{ symbol: 
   const [today, account, held, open, myTrades, custom] = await Promise.all([
     getCandles(symbol, "5m", "1D"),
     getAccount(db, user.id),
-    db.select().from(positions).where(and(eq(positions.userId, user.id), eq(positions.symbol, symbol))).limit(1),
-    db.select().from(orders).where(and(eq(orders.userId, user.id), eq(orders.symbol, symbol), eq(orders.status, "open"))),
-    db.select().from(trades).where(and(eq(trades.userId, user.id), eq(trades.symbol, symbol))).orderBy(desc(trades.createdAt)).limit(200),
-    db.select().from(customIndicators).where(eq(customIndicators.userId, user.id)),
+    getPosition(db, user.id, symbol).then((r) => (r ? [r] : [])),
+    userOrders(db, user.id, "open").then((r) => r.filter((o) => o.symbol === symbol)),
+    listTrades(db, user.id, { symbol, limit: 200 }),
+    listIndicators(db, user.id),
   ]);
   const fx = await getFxRate(quote.currency, account.currency);
   const live = toLive(quote);

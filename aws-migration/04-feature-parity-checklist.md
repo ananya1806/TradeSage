@@ -85,4 +85,5 @@ An item is ticked only when it has been tried on Vercel **and** on the AWS URL a
 | Request time limits | Chat, ideas and scenario routes allow 45-60 s today; API Gateway defaults to 29 s | Raise the limit or cache results, and test these three first |
 | DynamoDB | Sorting, counts and totals move from SQL into code | Existing tests must pass unchanged in intent |
 | Yahoo from AWS | Could be blocked or throttled | Week-one check |
+| Account reset | Was one Postgres transaction; now batched deletes, then one transaction for the new balance | A reset that stops part-way can be run again to finish |
 | Audit defects 1-6 | Fixing them changes behaviour | Replicate first; fix afterwards as separate, listed changes |

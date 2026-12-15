@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { users, watchlist } from "@/db/schema";
+import { addWatch, countWatchlist, isWatched, removeWatch } from "@/lib/store";
+import { getUser, updateUser } from "@/lib/users";
 import { getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
 import { SymbolError, getQuote, normalizeSymbol } from "@/lib/market";
 import { generatePrediction, PredictionError } from "@/lib/predictions";
@@ -20,16 +20,13 @@ export async function toggleWatchAction(formData: FormData): Promise<void> {
   const symbol = normalizeSymbol(String(formData.get("symbol") ?? ""));
   if (!symbol) return;
   const db = await getDb();
-  const where = and(eq(watchlist.userId, user.id), eq(watchlist.symbol, symbol));
-  const [existing] = await db.select().from(watchlist).where(where).limit(1);
-  if (existing) {
-    await db.delete(watchlist).where(where);
+  if (await isWatched(db, user.id, symbol)) {
+    await removeWatch(db, user.id, symbol);
   } else {
     // Only real instruments can be watched.
     if (!(await getQuote(symbol).then(() => true, () => false))) return;
-    const [{ n }] = await db.select({ n: count() }).from(watchlist).where(eq(watchlist.userId, user.id));
-    if (n >= LIMITS.maxWatchlist) return;
-    await db.insert(watchlist).values({ userId: user.id, symbol });
+    if ((await countWatchlist(db, user.id)) >= LIMITS.maxWatchlist) return;
+    await addWatch(db, user.id, symbol);
   }
   revalidatePath("/", "layout");
 }
@@ -46,9 +43,9 @@ export async function addWatchAction(_: FormState, formData: FormData): Promise<
     throw e;
   }
   const db = await getDb();
-  const [{ n }] = await db.select({ n: count() }).from(watchlist).where(eq(watchlist.userId, user.id));
-  if (n >= LIMITS.maxWatchlist) return { error: "Your watchlist is full." };
-  await db.insert(watchlist).values({ userId: user.id, symbol }).onConflictDoNothing();
+  if (await isWatched(db, user.id, symbol)) return { ok: `${symbol} added.` };
+  if ((await countWatchlist(db, user.id)) >= LIMITS.maxWatchlist) return { error: "Your watchlist is full." };
+  await addWatch(db, user.id, symbol);
   revalidatePath("/", "layout");
   return { ok: `${symbol} added.` };
 }
@@ -114,7 +111,7 @@ export async function updateProfileAction(_: FormState, formData: FormData): Pro
   const name = z.string().trim().min(2, "Name is too short.").max(60).safeParse(formData.get("name"));
   if (!name.success) return { error: name.error.issues[0]?.message };
   const db = await getDb();
-  await db.update(users).set({ name: name.data }).where(eq(users.id, user.id));
+  await updateUser(db, user.id, { name: name.data });
   await logActivity(db, { userId: user.id, action: "account.profile_updated" });
   revalidatePath("/", "layout");
   return { ok: "Saved." };
@@ -129,9 +126,9 @@ export async function changePasswordAction(_: FormState, formData: FormData): Pr
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   if (parsed.data.next !== parsed.data.confirm) return { error: "The new passwords do not match." };
   const db = await getDb();
-  const [row] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, user.id)).limit(1);
-  if (!row || !(await verifyPassword(parsed.data.current, row.hash))) return { error: "Your current password is not correct." };
-  await db.update(users).set({ passwordHash: await hashPassword(parsed.data.next) }).where(eq(users.id, user.id));
+  const row = await getUser(db, user.id);
+  if (!row || !(await verifyPassword(parsed.data.current, row.passwordHash))) return { error: "Your current password is not correct." };
+  await updateUser(db, user.id, { passwordHash: await hashPassword(parsed.data.next) });
   await logActivity(db, { userId: user.id, actorId: user.id, action: "account.password_changed" });
   return { ok: "Password updated." };
 }
@@ -145,6 +142,6 @@ export async function resetAccountAction(_: FormState, formData: FormData): Prom
     revalidatePath("/", "layout");
     return { ok: "Your account was reset. You are back to a fresh start with new welcome credits." };
   } catch {
-    return { error: "Could not reset the account. Nothing was changed; please try again." };
+    return { error: "Could not finish the reset. Please try again; running it again completes it." };
   }
 }

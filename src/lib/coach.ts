@@ -1,6 +1,5 @@
-import { and, desc, eq, gte } from "drizzle-orm";
 import type { Db } from "@/db";
-import { positions, trades } from "@/db/schema";
+import { listPositions, listTrades } from "./store";
 import type { PortfolioSummary } from "./portfolio";
 import type { RiskMetrics } from "./risk";
 import { diversificationScore } from "./risk";
@@ -78,12 +77,14 @@ export function coachCards(summary: PortfolioSummary, recent: TradeLite[], openS
 
 export async function loadCoachInputs(db: Db, userId: string) {
   const since = new Date(Date.now() - 180 * 86_400_000);
-  const recent = await db
-    .select({ symbol: trades.symbol, side: trades.side, quantity: trades.quantity, price: trades.price, realizedPnlCents: trades.realizedPnlCents, createdAt: trades.createdAt })
-    .from(trades)
-    .where(and(eq(trades.userId, userId), gte(trades.createdAt, since)))
-    .orderBy(desc(trades.createdAt))
-    .limit(1000);
-  const pos = await db.select({ symbol: positions.symbol, openedAt: positions.openedAt }).from(positions).where(eq(positions.userId, userId));
+  const recent = (await listTrades(db, userId, { since, limit: 1000 })).map((t) => ({
+    symbol: t.symbol,
+    side: t.side,
+    quantity: t.quantity,
+    price: t.price,
+    realizedPnlCents: t.realizedPnlCents,
+    createdAt: t.createdAt,
+  }));
+  const pos = await listPositions(db, userId);
   return { recent, openSince: new Map(pos.map((p) => [p.symbol, p.openedAt])) };
 }

@@ -1,6 +1,6 @@
-import { asc, eq, gte, and } from "drizzle-orm";
 import type { Db } from "@/db";
-import { cashLedger, positions, trades } from "@/db/schema";
+import { queryAll } from "@/db/dynamo";
+import { listPositions, listTrades } from "./store";
 import { getCandles, getQuotes, inferMarket } from "./market";
 import { MARKETS, findInstrument } from "./market/catalog";
 import { getFxRate } from "./market/fx";
@@ -52,7 +52,7 @@ export type PortfolioSummary = {
 
 export async function getPortfolioSummary(db: Db, userId: string): Promise<PortfolioSummary> {
   const { cashCents, currency } = await getAccount(db, userId);
-  const rows = await db.select().from(positions).where(eq(positions.userId, userId));
+  const rows = await listPositions(db, userId);
   const quotes = await getQuotes(rows.map((r) => r.symbol));
   const fxRates = new Map<string, number>();
   for (const cur of new Set(rows.map((r) => quotes.get(r.symbol)?.currency ?? r.currency))) {
@@ -60,11 +60,8 @@ export async function getPortfolioSummary(db: Db, userId: string): Promise<Portf
   }
 
   const epoch = await currencyEpoch(db, userId);
-  const tradeRows = await db
-    .select({ realized: trades.realizedPnlCents })
-    .from(trades)
-    .where(epoch ? and(eq(trades.userId, userId), gte(trades.createdAt, epoch)) : eq(trades.userId, userId));
-  const realizedPnlCents = tradeRows.reduce((s, t) => s + t.realized, 0);
+  const tradeRows = await listTrades(db, userId, { since: epoch ?? undefined });
+  const realizedPnlCents = tradeRows.reduce((s, t) => s + t.realizedPnlCents, 0);
   const netDepositsCents = await getNetDepositsCents(db, userId);
 
   const startOfToday = new Date().setUTCHours(0, 0, 0, 0);
@@ -142,12 +139,15 @@ export type SeriesPoint = { time: number; value: number; flow: number };
 export async function getPortfolioSeries(db: Db, userId: string, days: number): Promise<SeriesPoint[]> {
   const { currency } = await getAccount(db, userId);
   const epoch = await currencyEpoch(db, userId);
-  const tradeRows = await db.select().from(trades).where(eq(trades.userId, userId)).orderBy(asc(trades.createdAt));
-  const ledgerRows = await db
-    .select({ at: cashLedger.createdAt, balance: cashLedger.balanceAfterCents, currency: cashLedger.currency, kind: cashLedger.kind, amount: cashLedger.amountCents })
-    .from(cashLedger)
-    .where(eq(cashLedger.userId, userId))
-    .orderBy(asc(cashLedger.createdAt));
+  const tradeRows = await listTrades(db, userId, { ascending: true });
+  const ledgerRows = (
+    await queryAll<{ createdAt: string; balanceAfterCents: number; currency: string; kind: string; amountCents: number }>(db, "ledger", "#u = :u", {
+      ExpressionAttributeNames: { "#u": "userId" },
+      values: { ":u": userId },
+      ScanIndexForward: true,
+      ConsistentRead: true,
+    })
+  ).map((r) => ({ at: new Date(r.createdAt), balance: r.balanceAfterCents, currency: r.currency, kind: r.kind, amount: r.amountCents }));
 
   const todayIdx = Math.floor(Date.now() / 1000 / DAY);
   const firstIdx = Math.floor((ledgerRows[0]?.at.getTime() ?? Date.now()) / 1000 / DAY);

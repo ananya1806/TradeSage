@@ -1,19 +1,17 @@
-import { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
-import path from "node:path";
-import { schema, users } from "@/db/schema";
-import type { Db } from "@/db";
+import { inject } from "vitest";
+import { makeDb, type Db } from "@/db";
+import { createTables } from "@/db/tables";
+import { createUserItem } from "@/lib/users";
 import { createWallet } from "@/lib/wallet";
 import type { InstrumentType, Quote } from "@/lib/market/types";
 import type { FxFn } from "@/lib/market/fx";
 
-/** Fresh in-memory Postgres (PGlite) with the real migrations applied. */
+/** Fresh, empty set of tables in DynamoDB Local (a unique name prefix per call). */
 export async function createTestDb(): Promise<Db> {
-  const client = new PGlite();
-  const db = drizzle({ client, schema });
-  await migrate(db, { migrationsFolder: path.resolve(__dirname, "../../drizzle") });
-  return db as unknown as Db;
+  const prefix = `t${Math.random().toString(36).slice(2, 10)}`;
+  const db = makeDb(prefix, { endpoint: inject("dynamoEndpoint"), region: "us-east-1" });
+  await createTables(db.client, prefix);
+  return db;
 }
 
 /** Fixed FX table: units of `to` per 1 `from`, via USD. */
@@ -21,12 +19,9 @@ const PER_USD: Record<string, number> = { USD: 1, INR: 80, EUR: 0.5, JPY: 100 };
 export const fixedFx: FxFn = async (from, to) => ({ rate: PER_USD[to] / PER_USD[from], live: true });
 
 export async function createTestUser(db: Db, cashUsdCents: number, currency = "USD"): Promise<string> {
-  const [u] = await db
-    .insert(users)
-    .values({ email: `u${Math.random().toString(36).slice(2)}@test.dev`, name: "Test", passwordHash: "x" })
-    .returning({ id: users.id });
-  await createWallet(db, u.id, cashUsdCents, currency, fixedFx);
-  return u.id;
+  const id = await createUserItem(db, { email: `u${Math.random().toString(36).slice(2)}@test.dev`, name: "Test", passwordHash: "x" });
+  await createWallet(db, id, cashUsdCents, currency, fixedFx);
+  return id;
 }
 
 export function fixedQuote(price: number, opts: { currency?: string; type?: InstrumentType; closed?: boolean } = {}) {

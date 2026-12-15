@@ -73,6 +73,7 @@ Resources:
                   - cloudwatch:*
                   - logs:*
                   - cognito-idp:*
+                  - dynamodb:*
                   - ssm:GetParameter
                 Resource: "*"
               - Sid: RolesForTradesage

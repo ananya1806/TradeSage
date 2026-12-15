@@ -20,6 +20,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      # The deploy script runs the tests first, and the data tests need DynamoDB Local.
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ["8000:8000"]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,3 +42,4 @@ jobs:
         run: bash infra/deploy.sh dev
         env:
           ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+          DYNAMODB_ENDPOINT: http://localhost:8000

@@ -16,7 +16,6 @@ const nextConfig: NextConfig = {
   // API Gateway address, so the CloudFront domain must be allowed explicitly.
   experimental: { serverActions: { allowedOrigins: ["*.cloudfront.net"] } },
   poweredByHeader: false,
-  serverExternalPackages: ["@electric-sql/pglite", "pg"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

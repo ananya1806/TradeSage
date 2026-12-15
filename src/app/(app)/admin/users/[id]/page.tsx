@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { orders, predictions, trades } from "@/db/schema";
+import { listPredictions } from "@/lib/predictions";
+import { listTrades } from "@/lib/store";
+import { userOrders } from "@/lib/orders";
 import { getPortfolioSummary } from "@/lib/portfolio";
 import { getUserActivity, getUserOverview, listLedgerForAdmin } from "@/lib/users";
 import { getPredictionStats } from "@/lib/predictions";
@@ -27,10 +28,10 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
 
   const [s, tradeRows, orderRows, ledger, preds, predStats, activity] = await Promise.all([
     getPortfolioSummary(db, user.id),
-    db.select().from(trades).where(eq(trades.userId, user.id)).orderBy(desc(trades.createdAt)).limit(50),
-    db.select().from(orders).where(eq(orders.userId, user.id)).orderBy(desc(orders.createdAt)).limit(30),
+    listTrades(db, user.id, { limit: 50 }),
+    userOrders(db, user.id).then((r) => r.slice(0, 30)),
     listLedgerForAdmin(db, user.id),
-    db.select().from(predictions).where(eq(predictions.userId, user.id)).orderBy(desc(predictions.createdAt)).limit(30),
+    listPredictions(db, user.id, 30),
     getPredictionStats(db, user.id),
     getUserActivity(db, user.id, 80),
   ]);

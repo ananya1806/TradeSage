@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { accounts, cashLedger, positions, trades } from "@/db/schema";
+import { listPositions, listTrades } from "./store";
+import { getAccount, getLedger } from "./wallet";
 import type { Db } from "@/db";
 import { createTestDb, createTestUser, fixedFx, fixedQuote } from "@/test/db";
 import { executeTrade, TradeError } from "./trading";
@@ -11,7 +11,7 @@ beforeEach(async () => {
   db = await createTestDb();
 });
 
-const cash = async (userId: string) => (await db.select().from(accounts).where(eq(accounts.userId, userId)))[0].cashCents;
+const cash = async (userId: string) => (await getAccount(db, userId)).cashCents;
 const trade = (userId: string, symbol: string, side: "buy" | "sell", quantity: number, price: number, opts: Parameters<typeof fixedQuote>[1] = {}) =>
   executeTrade(db, { userId, symbol, side, quantity }, fixedQuote(price, opts), fixedFx);
 
@@ -21,9 +21,9 @@ describe("executeTrade", () => {
     const r = await trade(userId, "aapl", "buy", 10, 150);
     expect(r.totalCents).toBe(150_000);
     expect(await cash(userId)).toBe(850_000);
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos).toMatchObject({ symbol: "AAPL", quantity: 10, costBasisCents: 150_000, costNative: 1500, currency: "USD" });
-    const ledger = await db.select().from(cashLedger).where(eq(cashLedger.userId, userId));
+    const ledger = await getLedger(db, userId);
     expect(ledger.find((l) => l.kind === "trade_buy")?.balanceAfterCents).toBe(850_000);
   });
 
@@ -31,7 +31,7 @@ describe("executeTrade", () => {
     const userId = await createTestUser(db, 10_000_000);
     await trade(userId, "MSFT", "buy", 10, 100);
     await trade(userId, "MSFT", "buy", 30, 200);
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos.quantity).toBe(40);
     expect(pos.costBasisCents / pos.quantity).toBe(17_500);
   });
@@ -60,7 +60,7 @@ describe("executeTrade", () => {
     await expect(trade(userId, "AAPL", "buy", 1.5, 100)).rejects.toMatchObject({ code: "INVALID_QUANTITY" });
     const s = await trade(userId, "BTC-USD", "sell", 0.005, 66_000, { type: "CRYPTO" });
     expect(s.realizedPnlCents).toBe(3_000); // sold 1/3 for $330 against $300 cost
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos.quantity).toBeCloseTo(0.01);
   });
 
@@ -73,7 +73,7 @@ describe("executeTrade", () => {
     const userId = await createTestUser(db, 100_000);
     await expect(trade(userId, "NVDA", "buy", 11, 100)).rejects.toMatchObject({ code: "INSUFFICIENT_FUNDS" });
     expect(await cash(userId)).toBe(100_000);
-    expect(await db.select().from(trades)).toHaveLength(0);
+    expect(await listTrades(db, userId)).toHaveLength(0);
   });
 
   it("sells shares and books realised P&L against proportional cost", async () => {
@@ -82,7 +82,7 @@ describe("executeTrade", () => {
     const r = await trade(userId, "TSLA", "sell", 4, 120);
     expect(r.realizedPnlCents).toBe(8_000);
     expect(await cash(userId)).toBe(1_000_000 - 100_000 + 48_000);
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos).toMatchObject({ quantity: 6, costBasisCents: 60_000 });
   });
 
@@ -90,7 +90,7 @@ describe("executeTrade", () => {
     const userId = await createTestUser(db, 1_000_000);
     await trade(userId, "KO", "buy", 5, 60);
     await trade(userId, "KO", "sell", 5, 50);
-    expect(await db.select().from(positions).where(eq(positions.userId, userId))).toHaveLength(0);
+    expect(await listPositions(db, userId)).toHaveLength(0);
   });
 
   it("rejects overselling and selling what you do not own", async () => {
@@ -113,7 +113,7 @@ describe("executeTrade", () => {
     const results = await Promise.allSettled(Array.from({ length: 20 }, () => trade(userId, "AAPL", "buy", 10, 100)));
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(5);
     expect(await cash(userId)).toBe(0);
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos.quantity).toBe(50);
   });
 
@@ -122,7 +122,7 @@ describe("executeTrade", () => {
     await trade(userId, "AAPL", "buy", 10, 10);
     const results = await Promise.allSettled(Array.from({ length: 10 }, () => trade(userId, "AAPL", "sell", 4, 10)));
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
-    const [pos] = await db.select().from(positions).where(eq(positions.userId, userId));
+    const [pos] = await listPositions(db, userId);
     expect(pos.quantity).toBe(2);
   });
 });
@@ -135,7 +135,7 @@ describe("wallet", () => {
     await expect(adjustCredits(db, { userId, actorId: userId, amountCents: -999_999_999, originalCurrency: "USD", originalCents: -999_999_999, note: "" })).rejects.toThrow(/negative/);
     await refillTo(db, { userId, actorId: userId, targetCents: 50_000, note: "reset" });
     expect(await cash(userId)).toBe(50_000);
-    const ledger = await db.select().from(cashLedger).where(eq(cashLedger.userId, userId));
+    const ledger = await getLedger(db, userId);
     expect(ledger.find((l) => l.kind === "admin_grant")).toMatchObject({ currency: "USD", originalCurrency: "EUR", originalAmountCents: 100_000 });
     expect(await getNetDepositsCents(db, userId)).toBe(50_000);
   });
@@ -146,7 +146,7 @@ describe("wallet", () => {
     await expect(changeAccountCurrency(db, userId, "INR", fixedFx)).rejects.toThrow(/Close all positions/);
     await trade(userId, "AAPL", "sell", 1, 110);
     await changeAccountCurrency(db, userId, "INR", fixedFx);
-    const [acct] = await db.select().from(accounts).where(eq(accounts.userId, userId));
+    const acct = await getAccount(db, userId);
     expect(acct).toMatchObject({ currency: "INR", cashCents: 1_001_000 * 80 });
     expect(await getNetDepositsCents(db, userId)).toBe(1_001_000 * 80);
   });

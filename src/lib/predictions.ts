@@ -1,6 +1,6 @@
-import { and, count, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { predictions } from "@/db/schema";
+import { countQuery, newId, nowIso, putItem, queryAll, row, scanAll, updateItem } from "@/db/dynamo";
+import type { PredictionRow } from "@/db/rows";
 import { SymbolError, getDailyCandles, getQuote, normalizeSymbol } from "./market";
 import { predict, evaluateOutcome, type Prediction } from "./predict";
 import { analyzeStock, type Analysis } from "./ai";
@@ -34,10 +34,11 @@ export async function generatePrediction(db: Db, userId: string, rawSymbol: stri
 
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
-  const [{ n }] = await db
-    .select({ n: count() })
-    .from(predictions)
-    .where(and(eq(predictions.userId, userId), gte(predictions.createdAt, startOfDay)));
+  const n = await countQuery(db, "predictions", "#u = :u", {
+    FilterExpression: "#c >= :since",
+    ExpressionAttributeNames: { "#u": "userId", "#c": "createdAt" },
+    values: { ":u": userId, ":since": startOfDay.toISOString() },
+  });
   if (n >= LIMITS.aiPredictionsPerDay) {
     throw new PredictionError(`You can generate ${LIMITS.aiPredictionsPerDay} predictions per day. Try again tomorrow.`);
   }
@@ -68,9 +69,14 @@ export async function generatePrediction(db: Db, userId: string, rawSymbol: stri
   });
 
   const resolveAt = new Date(Date.now() + PREDICTION_HORIZON_DAYS * DAY_MS);
-  const [row] = await db
-    .insert(predictions)
-    .values({
+  const id = newId();
+  await putItem(db, "predictions", {
+      id,
+      createdAt: nowIso(),
+      resolvedPrice: null,
+      outcome: null,
+      // Present until resolved, so the pending index lists only unresolved predictions.
+      pending: "1",
       userId,
       symbol,
       direction: quant.direction,
@@ -80,9 +86,8 @@ export async function generatePrediction(db: Db, userId: string, rawSymbol: stri
       horizonDays: PREDICTION_HORIZON_DAYS,
       rationale: `${analysis.summary}\n\n${quant.reasons.join(" ")}`,
       model: `${quant.model}+${analysis.model}`,
-      resolveAt,
-    })
-    .returning({ id: predictions.id });
+      resolveAt: resolveAt.toISOString(),
+    });
 
   await logActivity(db, {
     userId,
@@ -90,16 +95,19 @@ export async function generatePrediction(db: Db, userId: string, rawSymbol: stri
     detail: { symbol, direction: quant.direction, confidence: quant.confidence, dataSource: source },
   });
 
-  return { id: row.id, symbol, name: info.name, prediction: quant, analysis, headlines };
+  return { id, symbol, name: info.name, prediction: quant, analysis, headlines };
 }
 
 /** Marks predictions whose horizon has passed as hit or miss, using the realised close. */
 export async function resolveDuePredictions(db: Db): Promise<number> {
-  const due = await db
-    .select()
-    .from(predictions)
-    .where(and(isNull(predictions.outcome), lte(predictions.resolveAt, new Date())))
-    .limit(50);
+  const due = (
+    await queryAll(db, "predictions", "#p = :p AND #r <= :now", {
+      IndexName: "pending-by-due",
+      ExpressionAttributeNames: { "#p": "pending", "#r": "resolveAt" },
+      values: { ":p": "1", ":now": nowIso() },
+      max: 50,
+    })
+  ).map((i) => row<PredictionRow>(i));
 
   let resolved = 0;
   for (const p of due) {
@@ -114,40 +122,32 @@ export async function resolveDuePredictions(db: Db): Promise<number> {
     const close = candles.find((c) => c.time >= target - DAY_MS / 1000);
     if (!close) continue;
     const outcome = evaluateOutcome(p.direction, p.basePrice, close.close);
-    await db
-      .update(predictions)
-      .set({ resolvedPrice: close.close, outcome })
-      .where(eq(predictions.id, p.id));
+    await updateItem(db, "predictions", { userId: p.userId, id: p.id }, { set: { resolvedPrice: close.close, outcome }, remove: ["pending"] });
     resolved++;
   }
   return resolved;
 }
 
 export async function getPredictionStats(db: Db, userId: string | null) {
-  const where = userId ? eq(predictions.userId, userId) : undefined;
-  const [row] = await db
-    .select({
-      total: count(),
-      resolved: sql<number>`count(${predictions.outcome})::int`,
-      hits: sql<number>`count(*) filter (where ${predictions.outcome} = 'hit')::int`,
-    })
-    .from(predictions)
-    .where(where);
-  const resolved = Number(row?.resolved ?? 0);
-  const hits = Number(row?.hits ?? 0);
+  // Platform-wide stats scan the table; fine at this scale, and only the outcome is read.
+  const opts = { ProjectionExpression: "#o", ExpressionAttributeNames: { "#o": "outcome" } };
+  const items = userId
+    ? await queryAll<{ outcome: string | null }>(db, "predictions", "#u = :u", { ...opts, ExpressionAttributeNames: { ...opts.ExpressionAttributeNames, "#u": "userId" }, values: { ":u": userId } })
+    : await scanAll<{ outcome: string | null }>(db, "predictions", opts);
+  const resolved = items.filter((i) => i.outcome != null).length;
+  const hits = items.filter((i) => i.outcome === "hit").length;
   return {
-    total: Number(row?.total ?? 0),
+    total: items.length,
     resolved,
     hits,
     accuracyPct: resolved ? (hits / resolved) * 100 : null,
   };
 }
 
-export async function listPredictions(db: Db, userId: string, limit = 50) {
-  return db
-    .select()
-    .from(predictions)
-    .where(eq(predictions.userId, userId))
-    .orderBy(desc(predictions.createdAt))
-    .limit(limit);
+export async function listPredictions(db: Db, userId: string, limit = 50): Promise<PredictionRow[]> {
+  const items = await queryAll(db, "predictions", "#u = :u", { ExpressionAttributeNames: { "#u": "userId" }, values: { ":u": userId }, ConsistentRead: true });
+  return items
+    .map((i) => row<PredictionRow>(i))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, limit);
 }

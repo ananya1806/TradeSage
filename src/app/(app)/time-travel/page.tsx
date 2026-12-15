@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { eq, max, sql } from "drizzle-orm";
 import { History } from "lucide-react";
 import { getDb } from "@/db";
-import { scenarioResults } from "@/db/schema";
+import { scenarioSummaries } from "@/lib/store";
 import { requireUser } from "@/lib/auth";
 import { SCENARIOS } from "@/lib/scenarios";
 import { formatPct } from "@/lib/money";
@@ -13,10 +12,7 @@ export const metadata = { title: "Market Time-Travel" };
 export default async function TimeTravelPage() {
   const user = await requireUser();
   const db = await getDb();
-  const [mine, best] = await Promise.all([
-    db.select({ scenario: scenarioResults.scenario, best: max(scenarioResults.returnPct) }).from(scenarioResults).where(eq(scenarioResults.userId, user.id)).groupBy(scenarioResults.scenario),
-    db.select({ scenario: scenarioResults.scenario, best: max(scenarioResults.returnPct), players: sql<number>`count(distinct ${scenarioResults.userId})::int` }).from(scenarioResults).groupBy(scenarioResults.scenario),
-  ]);
+  const { mine, all: best } = await scenarioSummaries(db, user.id);
   const myBest = new Map(mine.map((m) => [m.scenario, m.best]));
   const top = new Map(best.map((b) => [b.scenario, b]));
   return (

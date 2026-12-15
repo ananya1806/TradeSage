@@ -1,6 +1,6 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db";
-import { alerts } from "@/db/schema";
+import { newId, nowIso, putItem, queryAll, row, updateItem } from "@/db/dynamo";
+import type { AlertRow } from "@/db/rows";
 import { SymbolError, getQuote, normalizeSymbol } from "./market";
 import type { Quote } from "./market/types";
 import { LIMITS } from "./limits";
@@ -11,7 +11,7 @@ export async function createAlert(db: Db, input: { userId: string; symbol: strin
   const symbol = normalizeSymbol(input.symbol);
   if (!symbol) throw new AlertError("Enter a valid symbol.");
   if (!Number.isFinite(input.price) || input.price <= 0) throw new AlertError("Enter a valid price.");
-  const [{ n }] = await db.select({ n: count() }).from(alerts).where(and(eq(alerts.userId, input.userId), eq(alerts.status, "active")));
+  const n = (await listAlerts(db, input.userId)).filter((a) => a.status === "active").length;
   if (n >= LIMITS.maxActiveAlerts) throw new AlertError(`You can have up to ${LIMITS.maxActiveAlerts} active alerts.`);
   // The condition follows from where the target sits relative to the current price.
   const quote = await getQuote(symbol).catch((e) => {
@@ -19,42 +19,90 @@ export async function createAlert(db: Db, input: { userId: string; symbol: strin
     throw e;
   });
   const condition = input.price >= quote.price ? "above" : "below";
-  const [row] = await db.insert(alerts).values({ userId: input.userId, symbol, condition, price: input.price, note: input.note?.slice(0, 140) || null }).returning();
-  return row;
+  const alert: AlertRow = {
+    id: newId(),
+    userId: input.userId,
+    symbol,
+    condition,
+    price: input.price,
+    note: input.note?.slice(0, 140) || null,
+    status: "active",
+    triggeredPrice: null,
+    triggeredAt: null,
+    seen: false,
+    createdAt: new Date(),
+  };
+  await putAlert(db, alert);
+  return alert;
+}
+
+/** Stores an alert; `activeSymbol` puts it in the active-alerts index until it fires or is cancelled. */
+export async function putAlert(db: Db, a: AlertRow): Promise<void> {
+  await putItem(db, "alerts", {
+    ...a,
+    createdAt: a.createdAt.toISOString(),
+    triggeredAt: a.triggeredAt ? a.triggeredAt.toISOString() : null,
+    ...(a.status === "active" ? { activeSymbol: a.symbol } : {}),
+  });
 }
 
 export async function cancelAlert(db: Db, userId: string, id: string) {
-  await db.update(alerts).set({ status: "cancelled" }).where(and(eq(alerts.id, id), eq(alerts.userId, userId), eq(alerts.status, "active")));
+  await updateItem(db, "alerts", { userId, id }, {
+    set: { status: "cancelled" },
+    remove: ["activeSymbol"],
+    condition: "#st = :active",
+    names: { "#st": "status" },
+    values: { ":active": "active" },
+  });
 }
 
 export async function evaluateAlerts(db: Db, quotes: Map<string, Quote>): Promise<number> {
   const symbols = [...quotes.keys()];
   if (!symbols.length) return 0;
-  const active = await db.select().from(alerts).where(and(eq(alerts.status, "active"), inArray(alerts.symbol, symbols))).limit(1000);
+  const active = (
+    await Promise.all(
+      symbols.map((s) => queryAll(db, "alerts", "#as = :s", { IndexName: "active-by-symbol", ExpressionAttributeNames: { "#as": "activeSymbol" }, values: { ":s": s }, max: 1000 })),
+    )
+  )
+    .flat()
+    .map((i) => row<AlertRow>(i));
   let n = 0;
   for (const a of active) {
     const q = quotes.get(a.symbol);
     if (!q) continue;
     const hit = a.condition === "above" ? q.price >= a.price : q.price <= a.price;
     if (!hit) continue;
-    await db
-      .update(alerts)
-      .set({ status: "triggered", triggeredPrice: q.price, triggeredAt: new Date(), seen: false })
-      .where(and(eq(alerts.id, a.id), eq(alerts.status, "active")));
-    n++;
+    // Conditional on still being active, so an alert fires once even if two checks race.
+    const fired = await updateItem(db, "alerts", { userId: a.userId, id: a.id }, {
+      set: { status: "triggered", triggeredPrice: q.price, triggeredAt: nowIso(), seen: false },
+      remove: ["activeSymbol"],
+      condition: "#st = :active",
+      names: { "#st": "status" },
+      values: { ":active": "active" },
+    });
+    if (fired) n++;
   }
   return n;
 }
 
-export async function listAlerts(db: Db, userId: string) {
-  return db.select().from(alerts).where(eq(alerts.userId, userId)).orderBy(desc(alerts.createdAt)).limit(300);
+export async function listAlerts(db: Db, userId: string): Promise<AlertRow[]> {
+  const items = await queryAll(db, "alerts", "#u = :u", { ExpressionAttributeNames: { "#u": "userId" }, values: { ":u": userId }, ConsistentRead: true });
+  return items
+    .map((i) => row<AlertRow>(i))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, 300);
+}
+
+async function unseen(db: Db, userId: string): Promise<AlertRow[]> {
+  return (await listAlerts(db, userId)).filter((a) => a.status === "triggered" && !a.seen);
 }
 
 export async function unseenAlertCount(db: Db, userId: string): Promise<number> {
-  const [{ n }] = await db.select({ n: count() }).from(alerts).where(and(eq(alerts.userId, userId), eq(alerts.status, "triggered"), eq(alerts.seen, false)));
-  return n;
+  return (await unseen(db, userId)).length;
 }
 
 export async function markAlertsSeen(db: Db, userId: string) {
-  await db.update(alerts).set({ seen: true }).where(and(eq(alerts.userId, userId), eq(alerts.status, "triggered"), eq(alerts.seen, false)));
+  for (const a of await unseen(db, userId)) {
+    await updateItem(db, "alerts", { userId, id: a.id }, { set: { seen: true } });
+  }
 }

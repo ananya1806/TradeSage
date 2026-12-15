@@ -1,6 +1,6 @@
-import { and, count, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "@/db";
-import { orders, positions } from "@/db/schema";
+import { getItem, newId, nowIso, putItem, queryAll, row, scanAll, updateItem } from "@/db/dynamo";
+import type { OrderRow } from "@/db/rows";
 import { SymbolError, getCandles, getQuote, getQuotes, normalizeSymbol } from "./market";
 import { allowsFractional, isTradable } from "./market/catalog";
 import type { Quote } from "./market/types";
@@ -15,7 +15,7 @@ export class OrderError extends Error {
   }
 }
 
-export type OrderRow = typeof orders.$inferSelect;
+export type { OrderRow };
 type QuoteFn = (symbol: string) => Promise<Quote>;
 
 export type PlaceOrderInput = {
@@ -56,23 +56,68 @@ export async function placeOrder(db: Db, input: PlaceOrderInput, quoteFn: QuoteF
   if (qtyError) throw new OrderError(qtyError);
   const qty = roundQty(input.quantity);
 
-  const [{ n }] = await db.select({ n: count() }).from(orders).where(and(eq(orders.userId, input.userId), eq(orders.status, "open")));
-  if (n >= LIMITS.maxOpenOrders) throw new OrderError(`You can have up to ${LIMITS.maxOpenOrders} open orders.`);
+  const open = await userOrders(db, input.userId, "open");
+  if (open.length >= LIMITS.maxOpenOrders) throw new OrderError(`You can have up to ${LIMITS.maxOpenOrders} open orders.`);
   if (input.side === "sell") {
-    const [pos] = await db.select().from(positions).where(and(eq(positions.userId, input.userId), eq(positions.symbol, symbol))).limit(1);
+    const pos = await getItem<{ quantity: number }>(db, "positions", { userId: input.userId, symbol }, true);
     if (!pos || pos.quantity + 1e-9 < qty) throw new OrderError(`You hold ${pos?.quantity ?? 0} of ${symbol}. Short selling is not supported.`);
   }
 
-  const [row] = await db
-    .insert(orders)
-    .values({ userId: input.userId, symbol, side: input.side, type: input.type, quantity: qty, triggerPrice: input.triggerPrice, currency: quote.currency, ocoGroup: input.ocoGroup ?? null })
-    .returning();
-  await logActivity(db, { userId: input.userId, action: "order.placed", detail: { id: row.id, symbol, side: input.side, type: input.type, quantity: qty, triggerPrice: input.triggerPrice } });
+  const created: OrderRow = {
+    id: newId(),
+    userId: input.userId,
+    symbol,
+    side: input.side,
+    type: input.type,
+    quantity: qty,
+    triggerPrice: input.triggerPrice,
+    currency: quote.currency,
+    status: "open",
+    ocoGroup: input.ocoGroup ?? null,
+    tradeId: null,
+    reason: null,
+    createdAt: new Date(),
+    closedAt: null,
+  };
+  // `openSymbol` puts the order in the open-orders index until it fills or is cancelled.
+  await putItem(db, "orders", { ...created, createdAt: created.createdAt.toISOString(), openSymbol: symbol });
+  await logActivity(db, { userId: input.userId, action: "order.placed", detail: { id: created.id, symbol, side: input.side, type: input.type, quantity: qty, triggerPrice: input.triggerPrice } });
 
   // A marketable order fills immediately, like a real exchange, but only during the session.
-  if (quote.marketState === "open" && shouldTrigger(row, quote.price)) await fillOrder(db, row, quote.price, quoteFn);
-  const [fresh] = await db.select().from(orders).where(eq(orders.id, row.id)).limit(1);
-  return fresh;
+  if (quote.marketState === "open" && shouldTrigger(created, quote.price)) await fillOrder(db, created, quote.price, quoteFn);
+  return (await getOrder(db, input.userId, created.id)) ?? created;
+}
+
+export async function getOrder(db: Db, userId: string, id: string): Promise<OrderRow | null> {
+  const item = await getItem(db, "orders", { userId, id }, true);
+  return item ? row<OrderRow>(item) : null;
+}
+
+/** A user's orders, newest first; optionally only those in one status. */
+export async function userOrders(db: Db, userId: string, status?: OrderRow["status"]): Promise<OrderRow[]> {
+  const items = await queryAll(db, "orders", "#u = :u", {
+    ...(status ? { FilterExpression: "#s = :s" } : {}),
+    ExpressionAttributeNames: { "#u": "userId", ...(status ? { "#s": "status" } : {}) },
+    values: { ":u": userId, ...(status ? { ":s": status } : {}) },
+    ConsistentRead: true,
+  });
+  return items.map((i) => row<OrderRow>(i)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+}
+
+/** Open orders from the sparse open-orders index (optionally for one symbol). */
+async function openOrders(db: Db, symbol?: string, max = 1000): Promise<OrderRow[]> {
+  const items = symbol
+    ? await queryAll(db, "orders", "#os = :s", { IndexName: "open-by-symbol", ExpressionAttributeNames: { "#os": "openSymbol" }, values: { ":s": symbol }, max })
+    : await scanAll(db, "orders", { IndexName: "open-by-symbol", max });
+  return items.map((i) => row<OrderRow>(i)).filter((o) => o.status === "open");
+}
+
+function setStatus(db: Db, order: Pick<OrderRow, "userId" | "id">, set: Record<string, unknown>, opts: { from?: OrderRow["status"]; reopen?: string } = {}) {
+  return updateItem(db, "orders", { userId: order.userId, id: order.id }, {
+    set: opts.reopen ? { ...set, openSymbol: opts.reopen } : set,
+    remove: opts.reopen ? [] : ["openSymbol"],
+    ...(opts.from ? { condition: "#st = :from", names: { "#st": "status" }, values: { ":from": opts.from } } : {}),
+  });
 }
 
 /** Stop-loss and take-profit for a holding, linked so filling one cancels the other. */
@@ -89,13 +134,11 @@ export async function placeBracket(db: Db, input: { userId: string; symbol: stri
 }
 
 export async function cancelOrder(db: Db, userId: string, orderId: string): Promise<boolean> {
-  const rows = await db
-    .update(orders)
-    .set({ status: "cancelled", closedAt: new Date(), reason: "Cancelled by you" })
-    .where(and(eq(orders.id, orderId), eq(orders.userId, userId), eq(orders.status, "open")))
-    .returning({ id: orders.id });
-  if (rows.length) await logActivity(db, { userId, action: "order.cancelled", detail: { id: orderId } });
-  return rows.length > 0;
+  // The key includes the user id, so nobody can cancel someone else's order.
+  if (!(await getItem(db, "orders", { userId, id: orderId }, true))) return false;
+  const done = await setStatus(db, { userId, id: orderId }, { status: "cancelled", closedAt: nowIso(), reason: "Cancelled by you" }, { from: "open" });
+  if (done) await logActivity(db, { userId, action: "order.cancelled", detail: { id: orderId } });
+  return done;
 }
 
 /**
@@ -103,32 +146,26 @@ export async function cancelOrder(db: Db, userId: string, orderId: string): Prom
  * update, so two concurrent matchers can never fill the same order twice.
  */
 export async function fillOrder(db: Db, order: OrderRow, fillPrice: number, quoteFn: QuoteFn = getQuote): Promise<"filled" | "rejected" | "skipped"> {
-  const claimed = await db
-    .update(orders)
-    .set({ status: "filling" })
-    .where(and(eq(orders.id, order.id), eq(orders.status, "open")))
-    .returning({ id: orders.id });
-  if (!claimed.length) return "skipped";
+  const claimed = await setStatus(db, order, { status: "filling" }, { from: "open" });
+  if (!claimed) return "skipped";
   try {
     const result = await executeTrade(
       db,
       { userId: order.userId, symbol: order.symbol, side: order.side, quantity: order.quantity, orderType: order.type, allowClosedMarket: true },
       async (s) => ({ ...(await quoteFn(s)), price: fillPrice }),
     );
-    await db.update(orders).set({ status: "filled", tradeId: result.id, closedAt: new Date() }).where(eq(orders.id, order.id));
+    await setStatus(db, order, { status: "filled", tradeId: result.id, closedAt: nowIso() });
     if (order.ocoGroup) {
-      await db
-        .update(orders)
-        .set({ status: "cancelled", closedAt: new Date(), reason: "Other side of the bracket filled" })
-        .where(and(eq(orders.ocoGroup, order.ocoGroup), eq(orders.status, "open")));
+      const siblings = (await userOrders(db, order.userId, "open")).filter((o) => o.ocoGroup === order.ocoGroup && o.id !== order.id);
+      for (const o of siblings) await setStatus(db, o, { status: "cancelled", closedAt: nowIso(), reason: "Other side of the bracket filled" }, { from: "open" });
     }
     return "filled";
   } catch (e) {
     if (e instanceof TradeError) {
-      await db.update(orders).set({ status: "rejected", reason: e.message, closedAt: new Date() }).where(eq(orders.id, order.id));
+      await setStatus(db, order, { status: "rejected", reason: e.message, closedAt: nowIso() });
       return "rejected";
     }
-    await db.update(orders).set({ status: "open" }).where(eq(orders.id, order.id));
+    await setStatus(db, order, { status: "open" }, { reopen: order.symbol });
     throw e;
   }
 }
@@ -137,7 +174,7 @@ export async function fillOrder(db: Db, order: OrderRow, fillPrice: number, quot
 export async function matchOrders(db: Db, quotes: Map<string, Quote>): Promise<number> {
   const symbols = [...quotes.keys()];
   if (!symbols.length) return 0;
-  const open = await db.select().from(orders).where(and(eq(orders.status, "open"), inArray(orders.symbol, symbols))).limit(500);
+  const open = (await Promise.all(symbols.map((s) => openOrders(db, s, 500)))).flat().slice(0, 500);
   let filled = 0;
   for (const o of open) {
     const q = quotes.get(o.symbol);
@@ -148,8 +185,8 @@ export async function matchOrders(db: Db, quotes: Map<string, Quote>): Promise<n
 }
 
 export async function matchOrdersForUser(db: Db, userId: string): Promise<void> {
-  const open = await db.selectDistinct({ symbol: orders.symbol }).from(orders).where(and(eq(orders.userId, userId), eq(orders.status, "open")));
-  if (open.length) await matchOrders(db, await getQuotes(open.map((o) => o.symbol)));
+  const symbols = [...new Set((await userOrders(db, userId, "open")).map((o) => o.symbol))];
+  if (symbols.length) await matchOrders(db, await getQuotes(symbols));
 }
 
 /**
@@ -158,7 +195,7 @@ export async function matchOrdersForUser(db: Db, userId: string): Promise<void> 
  * (or at the open when the price gapped through it). Queued market orders fill at that open.
  */
 export async function sweepOpenOrders(db: Db): Promise<number> {
-  const open = await db.select().from(orders).where(eq(orders.status, "open")).limit(1000);
+  const open = await openOrders(db);
   let filled = 0;
   for (const o of open) {
     let candles: Awaited<ReturnType<typeof getCandles>>["candles"];
@@ -184,6 +221,6 @@ export async function sweepOpenOrders(db: Db): Promise<number> {
 }
 
 export async function listOrders(db: Db, userId: string, status: "open" | "closed", limit = 200) {
-  const rows = await db.select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.createdAt)).limit(limit);
+  const rows = (await userOrders(db, userId)).slice(0, limit);
   return rows.filter((r) => (status === "open" ? r.status === "open" || r.status === "filling" : r.status !== "open" && r.status !== "filling"));
 }

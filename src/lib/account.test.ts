@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { accounts, cashLedger, positions, trades } from "@/db/schema";
+import { listPositions, listTrades } from "./store";
+import { getAccount, getLedger } from "./wallet";
 import type { Db } from "@/db";
 import { createTestDb, createTestUser, fixedFx, fixedQuote } from "@/test/db";
 import { executeTrade } from "./trading";
@@ -19,11 +19,11 @@ describe("resetAccount", () => {
     await executeTrade(db, { userId, symbol: "AAPL", side: "buy", quantity: 10 }, fixedQuote(150), fixedFx);
     await executeTrade(db, { userId, symbol: "AAPL", side: "sell", quantity: 4 }, fixedQuote(160), fixedFx);
     await resetAccount(db, userId, fixedFx);
-    expect(await db.select().from(trades).where(eq(trades.userId, userId))).toHaveLength(0);
-    expect(await db.select().from(positions).where(eq(positions.userId, userId))).toHaveLength(0);
-    const [acct] = await db.select().from(accounts).where(eq(accounts.userId, userId));
+    expect(await listTrades(db, userId)).toHaveLength(0);
+    expect(await listPositions(db, userId)).toHaveLength(0);
+    const acct = await getAccount(db, userId);
     expect(acct.cashCents).toBe(10_000_000);
-    const ledger = await db.select().from(cashLedger).where(eq(cashLedger.userId, userId));
+    const ledger = await getLedger(db, userId);
     expect(ledger).toHaveLength(1);
     expect(ledger[0].kind).toBe("signup_grant");
     expect(await getNetDepositsCents(db, userId)).toBe(10_000_000);
@@ -34,7 +34,7 @@ describe("resetAccount", () => {
     const b = await createTestUser(db, 10_000_000);
     await executeTrade(db, { userId: b, symbol: "AAPL", side: "buy", quantity: 5 }, fixedQuote(100), fixedFx);
     await resetAccount(db, a, fixedFx);
-    expect(await db.select().from(trades).where(eq(trades.userId, b))).toHaveLength(1);
+    expect(await listTrades(db, b)).toHaveLength(1);
   });
 });
 

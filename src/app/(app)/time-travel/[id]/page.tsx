@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
 import { ArrowLeft } from "lucide-react";
 import { getDb } from "@/db";
-import { scenarioResults, users } from "@/db/schema";
+import { scenarioLeaderboard } from "@/lib/store";
 import { requireUser } from "@/lib/auth";
 import { findScenario } from "@/lib/scenarios";
 import { formatPct } from "@/lib/money";
@@ -17,13 +16,7 @@ export default async function ScenarioPage({ params }: { params: Promise<{ id: s
   const s = findScenario((await params).id);
   if (!s) notFound();
   const user = await requireUser();
-  const rows = await (await getDb())
-    .select({ userId: scenarioResults.userId, name: users.name, returnPct: scenarioResults.returnPct, trades: scenarioResults.trades })
-    .from(scenarioResults)
-    .innerJoin(users, eq(users.id, scenarioResults.userId))
-    .where(eq(scenarioResults.scenario, s.id))
-    .orderBy(desc(scenarioResults.returnPct))
-    .limit(100);
+  const rows = await scenarioLeaderboard(await getDb(), s.id, 100);
   const seen = new Set<string>();
   const board = rows.filter((r) => (seen.has(r.userId) ? false : (seen.add(r.userId), true))).slice(0, 10);
   const short = (n: string) => { const p = n.trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0]; };

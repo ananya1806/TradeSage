@@ -1,6 +1,5 @@
-import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { cashLedger } from "@/db/schema";
+import { getLedger } from "@/lib/wallet";
 import { getCurrentUser } from "@/lib/auth";
 import { csvResponse, toCsv } from "@/lib/csv";
 
@@ -8,7 +7,7 @@ import { csvResponse, toCsv } from "@/lib/csv";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return new Response("Please log in.", { status: 401 });
-  const rows = await (await getDb()).select().from(cashLedger).where(eq(cashLedger.userId, user.id)).orderBy(desc(cashLedger.createdAt));
+  const rows = await getLedger(await getDb(), user.id, 100_000);
   const csv = toCsv(
     ["Date (UTC)", "Type", "Amount", "Balance after", "Currency", "Note"],
     rows.map((r) => [r.createdAt.toISOString().replace("T", " ").slice(0, 19), r.kind, (r.amountCents / 100).toFixed(2), (r.balanceAfterCents / 100).toFixed(2), r.currency, r.note]),
