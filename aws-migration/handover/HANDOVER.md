@@ -1,6 +1,6 @@
 # TradeSage on AWS: handover
 
-Read this first if you are picking up the project. Last updated 15 Dec 2026. Phase 1 (A1 to A6) and B1 (DynamoDB) are built; open items are listed below.
+Read this first if you are picking up the project. Last updated 15 Dec 2026. Phase 1 (A1 to A6), B1 (DynamoDB) and B2 (Cognito sign-in) are built; open items are listed below.
 
 ## Where things stand
 
@@ -12,7 +12,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 | AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront, WAF rate rule of 2000 requests per IP per 5 minutes; about $7/month while it exists; 14 DynamoDB tables, pay per request), plus artifacts bucket `tradesage-artifacts-<account>` |
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
-| Migration | Phase 1 and B1 built and deployed. Data lives in DynamoDB and persists. Login is still the app's own (Cognito pool exists but is not wired in). Bedrock, EventBridge, QuoteCache and idempotency are not built |
+| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Bedrock, EventBridge, QuoteCache and idempotency are not built |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
@@ -23,8 +23,9 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 - Type check, 125 tests and build pass. The data tests run against DynamoDB Local, including 20 parallel buys and 10 parallel sells with no overspend or oversell.
 - Against the real dev tables (15 Dec 2026): register, login, wrong-password refusal, a live BTC-USD buy, two parallel buys reconciling exactly, full sell, portfolio summary, account reset and user deletion all worked; the test user was deleted.
 - `/api/health` reads DynamoDB through the Lambda role and returns ok.
+- Cognito sign-in against the real pool (15 Dec 2026): first sign-in opened the wallet with $100,000 once, wrong and old passwords were refused, password change, disable and re-enable worked, a tampered ID token was rejected, and the deleted user could no longer sign in. The test user was created without sending email and then deleted.
 
-**Not tested:** signed-in pages in a browser on the AWS URL (sign up there and click through the parity checklist); email sign-up with a real inbox; sustained load.
+**Not tested:** sign-up with a real inbox and the signed-in pages in a browser on the AWS URL (sign up there and click through the parity checklist); sustained load.
 
 ## Set up your machine
 1. Get added to the GitHub repository by its owner.
@@ -67,6 +68,16 @@ The signing secret is kept in AWS Parameter Store as `/tradesage/dev/auth-secret
 ## Run locally
 Start DynamoDB Local (`java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoDBLocal.jar -sharedDb` in its folder), copy `.env.example` to `.env.local`, then `npm run db:tables`, optionally `npm run db:seed` for an admin, and `npm run dev`.
 
+## How sign-in works (B2)
+- **Sign-up:** `/register` calls Cognito `SignUp`. Cognito checks the password rule (10 characters, the same as before) and emails a code. The app creates the user item (id = Cognito `sub`) with the chosen currency, but no wallet yet.
+- **Verify:** `/verify` takes the code (`ConfirmSignUp`); "Send a new code" calls `ResendConfirmationCode`. The address waiting for verification is kept in a short-lived httpOnly cookie, never in the URL.
+- **Log in:** `USER_PASSWORD_AUTH` returns tokens; the ID token is verified (`src/lib/cognito.ts`). The first sign-in opens the wallet with the welcome credits in the chosen currency. The `admin` group becomes the app's admin role at each sign-in. The app then issues its own 7-day session cookie (signed with `AUTH_SECRET`), so pages never need to refresh Cognito tokens. Disabled users are refused on every request.
+- **Password change:** checked by signing in with the current password, then Cognito `ChangePassword`.
+- **Admin console:** disable, enable and delete act on both Cognito and DynamoDB.
+- **First admin:** `ADMIN_EMAIL=... ADMIN_PASSWORD=... COGNITO_USER_POOL_ID=... COGNITO_CLIENT_ID=... npm run db:seed` creates a confirmed Cognito user in the `admin` group; log in once to open the account.
+- **Existing Vercel users are not migrated.** The AWS version starts with no accounts. Migrating them would need a Cognito migration trigger; decide if that data matters.
+- Cognito's built-in sender allows about 50 emails a day until SES production access is granted.
+
 ## Running AWS resources (us-east-1)
 | Stack / item | What it holds | Delete with |
 |---|---|---|
@@ -99,7 +110,7 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 Person A does phase 1, then hands over; person B does phase 2.
 - **A1 Foundation:** done. **A2 web stack:** done and checked (public pages, quotes, candles, search, static files; direct S3 access denied).
 - **A3** security edge: WAF rate rule deployed and proven (403 after a 2600-request burst); API throttle works; Lambda concurrency in this account is only 10, so ask AWS to raise it before load tests. **A4** deploy workflow, alarms and dashboard are built; **A5** Cognito pool, admin group and tested token check are built (not wired into the app); **A6** this handover.
-- **B1** DynamoDB: built, deployed and checked (see Proven so far). **B2** Cognito in the app, **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
+- **B1** DynamoDB: built, deployed and checked. **B2** Cognito in the app: built, deployed and checked (see How sign-in works). **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
 
 In the repository this file lives in `aws-migration/handover/`. Details: `../01-existing-system-audit.md`, `../02-target-architecture.md`, `../03-roadmap-two-person-plan.md`, `../04-feature-parity-checklist.md`.
 

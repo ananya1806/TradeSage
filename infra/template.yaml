@@ -2,7 +2,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: TradeSage web stack (Next.js on Lambda behind API Gateway and CloudFront, static files in S3).
 
-# Data lives in DynamoDB (tables below). Login is still the app's own until Cognito is wired in.
+# Data lives in DynamoDB (tables below). Sign-up, email verification and passwords are handled by
+# the Cognito user pool in infra/auth.yaml, passed in as parameters.
 
 Parameters:
   StageName:
@@ -13,10 +14,15 @@ Parameters:
     Type: String
     NoEcho: true
     MinLength: 32
-    Description: Signs session cookies. Removed when Cognito replaces the custom login.
+    Description: Signs the app's session cookie, issued after Cognito has checked the password.
   LogRetentionDays:
     Type: Number
     Default: 14
+  UserPoolId:
+    Type: String
+    Description: Cognito user pool from the tradesage-auth-<stage> stack (infra/auth.yaml).
+  UserPoolClientId:
+    Type: String
   AlertEmail:
     Type: String
     Default: ""
@@ -393,6 +399,13 @@ Resources:
               Resource:
                 - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tradesage-${StageName}-*"
                 - !Sub "arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tradesage-${StageName}-*/index/*"
+            - Sid: AdminConsoleUserControl
+              Effect: Allow
+              Action:
+                - cognito-idp:AdminDisableUser
+                - cognito-idp:AdminEnableUser
+                - cognito-idp:AdminDeleteUser
+              Resource: !Sub "arn:aws:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
       Environment:
         Variables:
           AWS_LAMBDA_EXEC_WRAPPER: /opt/bootstrap
@@ -402,6 +415,8 @@ Resources:
           HOSTNAME: 0.0.0.0
           NODE_ENV: production
           TABLE_PREFIX: !Sub "tradesage-${StageName}"
+          COGNITO_USER_POOL_ID: !Ref UserPoolId
+          COGNITO_CLIENT_ID: !Ref UserPoolClientId
           AUTH_SECRET: !Ref AuthSecret
       Events:
         Root: { Type: Api, Properties: { RestApiId: !Ref Api, Path: /, Method: any } }

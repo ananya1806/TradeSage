@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { addWatch, countWatchlist, isWatched, removeWatch } from "@/lib/store";
-import { getUser, updateUser } from "@/lib/users";
-import { getCurrentUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { AccountError, changePassword, updateUser } from "@/lib/users";
+import { getCurrentUser } from "@/lib/auth";
 import { SymbolError, getQuote, normalizeSymbol } from "@/lib/market";
 import { generatePrediction, PredictionError } from "@/lib/predictions";
 import { AlertError, cancelAlert, createAlert, markAlertsSeen } from "@/lib/alerts";
@@ -126,9 +126,12 @@ export async function changePasswordAction(_: FormState, formData: FormData): Pr
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form." };
   if (parsed.data.next !== parsed.data.confirm) return { error: "The new passwords do not match." };
   const db = await getDb();
-  const row = await getUser(db, user.id);
-  if (!row || !(await verifyPassword(parsed.data.current, row.passwordHash))) return { error: "Your current password is not correct." };
-  await updateUser(db, user.id, { passwordHash: await hashPassword(parsed.data.next) });
+  try {
+    await changePassword(user.email, parsed.data.current, parsed.data.next);
+  } catch (e) {
+    if (e instanceof AccountError) return { error: e.message };
+    throw e;
+  }
   await logActivity(db, { userId: user.id, actorId: user.id, action: "account.password_changed" });
   return { ok: "Password updated." };
 }

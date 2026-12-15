@@ -35,7 +35,7 @@ If the Yahoo check fails, stop and rethink market data before going further.
 | A5 | Cognito, standalone (**built; SES request needs a person**) | 1 | A | User pool, `admin` group, SES production request submitted, sign-up, email verification and login tested; token-check code written with unit tests. **Not yet wired into the app** | A test user can sign up, verify and obtain a valid token |
 | A6 | Handover (**written; B's own IAM user and first deploy still to do**) | 1 | A | Update `HANDOVER.md`, list every running resource, B runs the setup check | B can deploy and delete the stack |
 | B1 | DynamoDB (**built**) | 2 | B | Tables and data layer; port wallet, portfolio, watchlist, alerts, orders, history, leaderboard, predictions | Existing tests pass against DynamoDB |
-| B2 | Cognito in the app | 2 | B | Replace the custom login with Cognito; create the account and $100,000 balance on first sign-in; migrate or reset existing users | New user verifies email, logs in, sees balance |
+| B2 | Cognito in the app (**built**) | 2 | B | Replace the custom login with Cognito; create the account and $100,000 balance on first sign-in; migrate or reset existing users | New user verifies email, logs in, sees balance |
 | B3 | Trading | 2 | B | Trade Executor Lambda with conditional transactions, idempotency, API Gateway route and authorizer | Concurrency test shows zero overspend or oversell |
 | B4 | AI and jobs | 2 | B | Bedrock replaces Groq; EventBridge schedules; QuoteCache; email alerts | All AI features work with fallback; a scheduled order fills |
 | B5 | Final testing | 2 | B | Walk the parity checklist, security and load tests, fix audit defects as announced changes, comparison with Vercel, rollback rehearsal | Targets met; Vercel kept as fallback |

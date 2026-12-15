@@ -42,11 +42,17 @@ if [ -z "$AUTH_SECRET" ]; then
   aws ssm put-parameter --name "$SECRET_NAME" --type SecureString --value "$AUTH_SECRET" >/dev/null
 fi
 
+# The Cognito user pool lives in its own stack (infra/auth.yaml), so it survives web-stack rebuilds.
+AUTH_STACK="tradesage-auth-${STAGE}"
+auth_out() { aws cloudformation describe-stacks --stack-name "$AUTH_STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+POOL_ID="$(auth_out UserPoolId)"; CLIENT_ID="$(auth_out AppClientId)"
+[ -n "$POOL_ID" ] && [ "$POOL_ID" != "None" ] || { echo "Deploy $AUTH_STACK first (infra/auth.yaml)."; exit 1; }
+
 cd "$BUILD"
 sam deploy --region "$AWS_REGION" --template-file template.yaml --stack-name "$STACK" --s3-bucket "$ARTIFACTS" \
   --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset \
   --tags project=tradesage stage="$STAGE" \
-  --parameter-overrides "StageName=$STAGE" "AuthSecret=$AUTH_SECRET" ${ALERT_EMAIL:+"AlertEmail=$ALERT_EMAIL"}
+  --parameter-overrides "StageName=$STAGE" "AuthSecret=$AUTH_SECRET" "UserPoolId=$POOL_ID" "UserPoolClientId=$CLIENT_ID" ${ALERT_EMAIL:+"AlertEmail=$ALERT_EMAIL"}
 
 out() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
 BUCKET="$(out StaticBucketName)"

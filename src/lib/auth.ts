@@ -1,22 +1,11 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
 import { SignJWT, jwtVerify } from "jose";
 import { getDb, type Db } from "@/db";
 import { countQuery, getItem, newId, nowIso, putItem, timeKey } from "@/db/dynamo";
 import type { UserItem } from "@/db/rows";
 
-const scrypt = promisify(scryptCb) as (
-  password: string,
-  salt: Buffer,
-  keylen: number,
-  options: { N: number; r: number; p: number },
-) => Promise<Buffer>;
-
-const SCRYPT = { N: 16384, r: 8, p: 1 };
-const KEY_LEN = 64;
 export const SESSION_COOKIE = "ts_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 
@@ -27,20 +16,6 @@ export type SessionUser = {
   role: "user" | "admin";
   tier: "free" | "pro" | "elite";
 };
-
-export async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16);
-  const hash = await scrypt(password, salt, KEY_LEN, SCRYPT);
-  return `scrypt$${SCRYPT.N}$${salt.toString("base64")}$${hash.toString("base64")}`;
-}
-
-export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [algo, , saltB64, hashB64] = stored.split("$");
-  if (algo !== "scrypt" || !saltB64 || !hashB64) return false;
-  const expected = Buffer.from(hashB64, "base64");
-  const actual = await scrypt(password, Buffer.from(saltB64, "base64"), expected.length, SCRYPT);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
 
 function sessionKey(): Uint8Array {
   const secret = process.env.AUTH_SECRET;

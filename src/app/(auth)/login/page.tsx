@@ -5,11 +5,17 @@ import { PasswordInput } from "@/components/PasswordInput";
 
 export const metadata = { title: "Log in" };
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ verified?: string }> }) {
+  const verified = (await searchParams).verified === "1";
   return (
     <>
       <h1 className="text-xl font-semibold">Welcome back</h1>
       <p className="mb-5 mt-1 text-sm text-muted">Log in to continue trading.</p>
+      {verified && (
+        <p role="status" className="mb-4 rounded-lg border border-gain/30 bg-gain/10 px-3 py-2 text-sm text-gain">
+          Email verified. Log in to open your account.
+        </p>
+      )}
       <ActionForm action={loginAction}>
         <div>
           <label htmlFor="email" className="label">Email</label>

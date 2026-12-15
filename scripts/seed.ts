@@ -1,14 +1,13 @@
 /**
- * Creates or updates the bootstrap admin account from environment variables.
+ * Creates or updates the bootstrap admin login (Cognito) from environment variables.
  * Credentials are never stored in the repository. Set ADMIN_EMAIL and ADMIN_PASSWORD
  * in your environment (or .env.local for development) and run: npm run db:seed
  *
  * With --if-configured it skips quietly when the variables are not set, and reports a bad
- * password without failing. Needs TABLE_PREFIX (and DYNAMODB_ENDPOINT for DynamoDB Local).
+ * password without failing. Needs COGNITO_USER_POOL_ID and COGNITO_CLIENT_ID.
  */
-import { getDb } from "../src/db";
-import { hashPassword } from "../src/lib/auth";
-import { findUserIdByEmail, registerUser, normalizeEmail, updateUser } from "../src/lib/users";
+import { getIdentity } from "../src/lib/identity";
+import { normalizeEmail } from "../src/lib/users";
 
 const optional = process.argv.includes("--if-configured");
 
@@ -18,23 +17,18 @@ function stop(message: string): never {
   process.exit(0);
 }
 
+/**
+ * Creates (or resets) the admin login in Cognito and puts it in the `admin` group. The app
+ * account and its welcome credits are created at that user's first sign-in.
+ */
 async function main() {
   const email = process.env.ADMIN_EMAIL;
   const password = process.env.ADMIN_PASSWORD;
   if (!email || !password) stop("set ADMIN_EMAIL and ADMIN_PASSWORD first.");
   if (password.length < 12) stop("ADMIN_PASSWORD must be at least 12 characters.");
-
-  const db = await getDb();
   const normalized = normalizeEmail(email);
-  const existing = await findUserIdByEmail(db, normalized);
-  if (existing) {
-    await updateUser(db, existing, { role: "admin", passwordHash: await hashPassword(password) });
-    console.log(`Updated admin: ${normalized}`);
-  } else {
-    const id = await registerUser(db, { email: normalized, name: "Administrator", password });
-    await updateUser(db, id, { role: "admin", tier: "elite" });
-    console.log(`Created admin: ${normalized}`);
-  }
+  await getIdentity().createConfirmedUser(normalized, password, "Administrator", true);
+  console.log(`Admin ready in Cognito: ${normalized}. Log in once to open the account.`);
   process.exit(0);
 }
 

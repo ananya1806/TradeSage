@@ -24,7 +24,7 @@ export const nowIso = () => new Date().toISOString();
 export const timeKey = (iso: string, id: string) => `${iso}#${id}`;
 
 const DATE_KEYS = ["createdAt", "lastLoginAt", "openedAt", "closedAt", "triggeredAt", "resolveAt", "updatedAt"] as const;
-const INTERNAL_KEYS = ["sk", "openSymbol", "activeSymbol", "pending", "feed", "owner", "expiresAt", "version", "positionCount", "tradeCount", "currencyEpoch"];
+const INTERNAL_KEYS = ["sk", "openSymbol", "activeSymbol", "pending", "feed", "owner", "expiresAt", "version", "positionCount", "tradeCount", "currencyEpoch", "pendingCurrency"];
 
 /** Turns a stored item into the row shape the app uses: ISO strings become Dates, index-only attributes are dropped. */
 export function row<T>(item: Item): T {

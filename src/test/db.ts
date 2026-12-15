@@ -19,7 +19,7 @@ const PER_USD: Record<string, number> = { USD: 1, INR: 80, EUR: 0.5, JPY: 100 };
 export const fixedFx: FxFn = async (from, to) => ({ rate: PER_USD[to] / PER_USD[from], live: true });
 
 export async function createTestUser(db: Db, cashUsdCents: number, currency = "USD"): Promise<string> {
-  const id = await createUserItem(db, { email: `u${Math.random().toString(36).slice(2)}@test.dev`, name: "Test", passwordHash: "x" });
+  const id = await createUserItem(db, { id: crypto.randomUUID(), email: `u${Math.random().toString(36).slice(2)}@test.dev`, name: "Test" });
   await createWallet(db, id, cashUsdCents, currency, fixedFx);
   return id;
 }

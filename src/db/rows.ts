@@ -7,7 +7,6 @@ export type UserRow = {
   id: string;
   email: string;
   name: string;
-  passwordHash: string;
   role: "user" | "admin";
   tier: "free" | "pro" | "elite";
   disabled: boolean;

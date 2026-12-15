@@ -80,7 +80,7 @@ An item is ticked only when it has been tried on Vercel **and** on the AWS URL a
 ## Where AWS could change behaviour
 | Change | Effect | Handling |
 |---|---|---|
-| Cognito login | Password rules and screens may differ | Keep the same screens and rules; email verification is an added step |
+| Cognito login | Password rules and screens may differ | Same screens and the same 10-character rule; email verification is an added step (`/verify`); existing Vercel accounts are not carried over |
 | Groq to Bedrock | AI wording differs | Same inputs, output shape, quotas and fallback |
 | Request time limits | Chat, ideas and scenario routes allow 45-60 s today; API Gateway defaults to 29 s | Raise the limit or cache results, and test these three first |
 | DynamoDB | Sorting, counts and totals move from SQL into code | Existing tests must pass unchanged in intent |
