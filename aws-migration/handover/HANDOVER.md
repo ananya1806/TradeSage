@@ -93,7 +93,7 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
 - **SES:** verify a sender address in the SES console and submit the production-access request (needs a person, takes AWS about a day). Cognito uses its built-in sender, about 50 emails a day, until then.
 - **Sign-up with a real inbox:** create an account in the Cognito pool (console or `aws cognito-idp sign-up`), confirm the emailed code, log in. A token for an admin-group test user was already verified by `src/lib/cognito.ts`; the test user was deleted.
-- **Lambda concurrency:** this account allows 10 concurrent executions, so bursts return errors. An increase to 1000 was requested on 6 Dec 2026 (status CASE_OPENED, not yet approved). Check it with `aws service-quotas list-requested-service-quota-change-history-by-quota --service-code lambda --quota-code L-B99A9384`. If denied, ask for 100 to 200 in the support case.
+- **Lambda concurrency:** raised from 10 to 1000 (requested 6 Dec 2026, approved by AWS). Check the current value with `aws lambda get-account-settings --query AccountLimit.ConcurrentExecutions`.
 - The 330 server errors seen in the first burst test were only partly explained by that limit; re-test after the increase.
 
 ## Traps already hit
@@ -109,7 +109,7 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 ## Next steps
 Person A did phase 1, B1 and B2, then handed over. Person B does B3, B4 and B5, plus the report, presentation and demo.
 - **A1 Foundation:** done. **A2 web stack:** done and checked (public pages, quotes, candles, search, static files; direct S3 access denied).
-- **A3** security edge: WAF rate rule deployed and proven (403 after a 2600-request burst); API throttle works; Lambda concurrency in this account is only 10, so ask AWS to raise it before load tests. **A4** deploy workflow, alarms and dashboard are built; **A5** Cognito pool, admin group and tested token check are built (not wired into the app); **A6** this handover.
+- **A3** security edge: WAF rate rule deployed and proven (403 after a 2600-request burst); API throttle works; Lambda concurrency was 10 and has since been raised to 1000. **A4** deploy workflow, alarms and dashboard are built; **A5** Cognito pool, admin group and tested token check are built (not wired into the app); **A6** this handover.
 - **B1** DynamoDB (A): built, deployed and checked. **B2** Cognito in the app (A): built, deployed and checked (see How sign-in works).
 - **For B:** **B3** trading, **B4** Bedrock, schedules and email, **B5** parity testing.
 

@@ -48,7 +48,7 @@ flowchart LR
 
 **Before starting B3,** B should request Bedrock model access (needed for B4) and read the handover, audit and parity checklist.
 
-**Open before B5 load tests:** the Lambda concurrency limit is 10; an increase to 1000 was requested on 6 Dec 2026 and is pending.
+**Lambda concurrency:** raised from 10 to 1000 (requested 6 Dec 2026, approved by AWS), so B5 load tests can run.
 
 **Cost to confirm first:** WAF and a custom domain bill monthly even with no traffic. A confirms with you before enabling either.
 
