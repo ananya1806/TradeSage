@@ -43,6 +43,11 @@ export const TABLES = {
    * after a day (TTL). The key is `<userId>#<requestId>`.
    */
   idempotency: { name: "idempotency", pk: S("requestKey"), ttl: "expiresAt" },
+  /**
+   * Latest real quote per symbol, shared by every Lambda instance so the price feed is called far
+   * less often. Freshness is decided in code from `fetchedAt`; `expiresAt` (TTL) only cleans up.
+   */
+  quoteCache: { name: "quote-cache", pk: S("symbol"), ttl: "expiresAt" },
 } as const satisfies Record<string, TableDef>;
 
 export type TableKey = keyof typeof TABLES;
