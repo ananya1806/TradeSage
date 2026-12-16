@@ -25,6 +25,8 @@ const orderSchema = z.object({
   price: optionalPrice,
   stopLoss: optionalPrice,
   takeProfit: optionalPrice,
+  /** One id per intended order. Sending the same id again can never trade twice. */
+  requestId: z.string().trim().optional(),
 });
 
 /** The browser sends what to trade, never the price of a market order: that is always taken server-side. */
@@ -34,6 +36,7 @@ export async function placeOrderAction(_: FormState, formData: FormData): Promis
   const parsed = orderSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid order." };
   const { side, orderType, quantity, price, stopLoss, takeProfit } = parsed.data;
+  const requestId = parsed.data.requestId || undefined;
   const symbol = normalizeSymbol(parsed.data.symbol);
   if (!symbol) return { error: "Invalid symbol." };
   const db = await getDb();
@@ -56,9 +59,9 @@ export async function placeOrderAction(_: FormState, formData: FormData): Promis
         ok: `Market closed: ${side} ${formatQty(quantity)} ${symbol} is queued and will fill at the next open (after-market order).${stopLoss || takeProfit ? " Add stop-loss / take-profit once it fills." : ""}`,
       };
     }
-    const r = await executeTrade(db, { userId: user.id, symbol, side, quantity });
-    let extra = "";
-    if (side === "buy" && (stopLoss || takeProfit)) {
+    const r = await executeTrade(db, { userId: user.id, symbol, side, quantity, requestId });
+    let extra = r.replayed ? " This order was already placed, so nothing was repeated." : "";
+    if (!r.replayed && side === "buy" && (stopLoss || takeProfit)) {
       try {
         await placeBracket(db, { userId: user.id, symbol, quantity: r.quantity, stopLoss, takeProfit });
         extra = " Stop-loss / take-profit set.";

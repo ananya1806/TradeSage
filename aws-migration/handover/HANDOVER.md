@@ -95,6 +95,10 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - Metrics are written as CloudWatch Embedded Metric Format lines, only on Lambda (or with `EMF_METRICS=on`), namespace `TradeSage`: `QuoteLocalHit`, `QuoteSharedHit`, `QuoteSharedMiss`, `QuoteSharedError`, `QuoteUpstreamFetch`. The feed-call reduction is `1 - QuoteUpstreamFetch / (QuoteLocalHit + QuoteSharedHit + QuoteSharedMiss)`. Nothing on the dashboard shows them yet.
 - Announced change: displayed and traded prices can now be up to 90 seconds old, where before they were at most about 4 seconds old.
 
+## Order form request id (B3)
+- The order ticket sends a `requestId` (a fresh UUID per intended order, replaced after each successful order). A double click or a retry resends the same id, so the order is placed once and the repeat shows "already placed".
+- Covers market orders that fill immediately. Limit, stop and after-market orders are not covered yet; they are stored as working orders and a repeat would create a second one.
+
 ## Open items before handover
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
 - **SES:** verify a sender address in the SES console and submit the production-access request (needs a person, takes AWS about a day). Cognito uses its built-in sender, about 50 emails a day, until then.
