@@ -1,4 +1,5 @@
 import type { Prediction } from "./predict";
+import { llmChat as chat, llmJson, type ChatTurn } from "./llm";
 
 export type Analysis = {
   summary: string;
@@ -18,28 +19,18 @@ export type AnalysisInput = {
   headlines: string[];
 };
 
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-export const DEFAULT_MODEL = "openai/gpt-oss-120b";
 const DISCLAIMER = "Educational analysis only, not financial advice.";
 
 /**
- * Calls Groq (OpenAI-compatible API) for a short structured analysis. Without a key,
- * or if Groq is unreachable, a deterministic rules-based summary is returned instead,
- * so the UI never breaks.
+ * Asks the language model (Amazon Bedrock) for a short structured analysis. With no model configured,
+ * or if the call fails, a deterministic rules-based summary is returned instead, so the UI never breaks.
  */
 export async function analyzeStock(input: AnalysisInput): Promise<Analysis> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (apiKey) {
-    const ai = await callGroq(apiKey, input);
-    if (ai) return ai;
-  }
-  return ruleBasedAnalysis(input);
+  const ai = await askModel(input);
+  return ai ?? ruleBasedAnalysis(input);
 }
 
-async function callGroq(apiKey: string, input: AnalysisInput): Promise<Analysis | null> {
-  const model = process.env.GROQ_MODEL || DEFAULT_MODEL;
-  // gpt-oss models are reasoning models: keep thinking short so the JSON answer is not cut off.
-  const reasoning = model.includes("gpt-oss") ? { reasoning_effort: "low", include_reasoning: false } : {};
+async function askModel(input: AnalysisInput): Promise<Analysis | null> {
   const { prediction: p } = input;
   const prompt = [
     `Instrument: ${input.name} (${input.symbol}), price ${input.price} ${input.currency}, today ${input.changePct.toFixed(2)}%.`,
@@ -51,38 +42,15 @@ async function callGroq(apiKey: string, input: AnalysisInput): Promise<Analysis 
     'Reply with JSON only: {"summary": string (max 60 words, plain English, no hype), "sentiment": "bullish"|"bearish"|"neutral", "risks": string[] (2 to 3 short items)}. Do not give personal financial advice.',
   ].join("\n");
 
-  try {
-    const res = await fetch(GROQ_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        max_tokens: 1200,
-        ...reasoning,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: "You are a careful market analyst writing educational commentary for a trading simulator." },
-          { role: "user", content: prompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const content = json.choices?.[0]?.message?.content;
-    if (!content) return null;
-    const parsed = JSON.parse(content) as { summary?: unknown; sentiment?: unknown; risks?: unknown };
-    const sentiment = parsed.sentiment === "bullish" || parsed.sentiment === "bearish" ? parsed.sentiment : "neutral";
-    const risks = Array.isArray(parsed.risks)
-      ? parsed.risks.filter((r): r is string => typeof r === "string").slice(0, 3)
-      : [];
-    if (typeof parsed.summary !== "string") return null;
-    return { summary: parsed.summary.slice(0, 600), sentiment, risks, model, generatedByAi: true };
-  } catch {
-    return null;
-  }
+  const r = await llmJson<{ summary?: unknown; sentiment?: unknown; risks?: unknown }>(
+    "You are a careful market analyst writing educational commentary for a trading simulator.",
+    prompt,
+    { maxTokens: 700, timeoutMs: 8000 },
+  );
+  if (!r || typeof r.data.summary !== "string") return null;
+  const sentiment = r.data.sentiment === "bullish" || r.data.sentiment === "bearish" ? r.data.sentiment : "neutral";
+  const risks = Array.isArray(r.data.risks) ? r.data.risks.filter((x): x is string => typeof x === "string").slice(0, 3) : [];
+  return { summary: r.data.summary.slice(0, 600), sentiment, risks, model: r.model, generatedByAi: true };
 }
 
 function ruleBasedAnalysis(input: AnalysisInput): Analysis {
@@ -99,70 +67,13 @@ function ruleBasedAnalysis(input: AnalysisInput): Analysis {
 
 /** Plain-English summary of rule-based coaching findings. Falls back to the top findings. */
 export async function coachSummary(cards: { tone: string; title: string; detail: string }[], context: string): Promise<{ text: string; model: string }> {
-  const apiKey = process.env.GROQ_API_KEY;
   const fallback = { text: cards.slice(0, 3).map((c) => `${c.title}. ${c.detail}`).join(" "), model: "rules-engine" };
-  if (!apiKey) return fallback;
-  const model = process.env.GROQ_MODEL || DEFAULT_MODEL;
-  try {
-    const res = await fetch(GROQ_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        temperature: 0.3,
-        max_tokens: 900,
-        ...(model.includes("gpt-oss") ? { reasoning_effort: "low", include_reasoning: false } : {}),
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: "You are a supportive trading coach for an educational paper-trading simulator. Never give personal financial advice or recommend specific securities." },
-          {
-            role: "user",
-            content: `${context}\nFindings:\n${cards.map((c) => `- [${c.tone}] ${c.title}: ${c.detail}`).join("\n")}\nReply with JSON {"summary": string}: at most 90 words, second person, prioritise the most important risk, end with one concrete habit to practise.`,
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(9000),
-      cache: "no-store",
-    });
-    if (!res.ok) return fallback;
-    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const parsed = JSON.parse(json.choices?.[0]?.message?.content ?? "{}") as { summary?: unknown };
-    return typeof parsed.summary === "string" ? { text: parsed.summary.slice(0, 800), model } : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-/** One JSON-mode Groq call. Returns null without a key or on any failure, so callers can fall back. */
-export async function groqJson<T>(system: string, user: string, opts: { maxTokens?: number; temperature?: number; timeoutMs?: number } = {}): Promise<{ data: T; model: string } | null> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return null;
-  const model = process.env.GROQ_MODEL || DEFAULT_MODEL;
-  try {
-    const res = await fetch(GROQ_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        temperature: opts.temperature ?? 0.2,
-        max_tokens: opts.maxTokens ?? 1500,
-        ...(model.includes("gpt-oss") ? { reasoning_effort: "low", include_reasoning: false } : {}),
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-      }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 12_000),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const content = json.choices?.[0]?.message?.content;
-    return content ? { data: JSON.parse(content) as T, model } : null;
-  } catch {
-    return null;
-  }
+  const r = await llmJson<{ summary?: unknown }>(
+    "You are a supportive trading coach for an educational paper-trading simulator. Never give personal financial advice or recommend specific securities.",
+    `${context}\nFindings:\n${cards.map((c) => `- [${c.tone}] ${c.title}: ${c.detail}`).join("\n")}\nReply with JSON {"summary": string}: at most 90 words, second person, prioritise the most important risk, end with one concrete habit to practise.`,
+    { maxTokens: 600, temperature: 0.3, timeoutMs: 9000 },
+  );
+  return r && typeof r.data.summary === "string" ? { text: r.data.summary.slice(0, 800), model: r.model } : fallback;
 }
 
 export type HorizonNarrative = {
@@ -177,7 +88,7 @@ export type HorizonNarrative = {
 
 /** Narrative over the quant horizon analysis, news and fundamentals. Falls back to the model's own reasons. */
 export async function horizonNarrative(context: string, fallback: Omit<HorizonNarrative, "model" | "generatedByAi">): Promise<HorizonNarrative> {
-  const r = await groqJson<{ verdict?: unknown; summary?: unknown; drivers?: unknown; risks?: unknown; plan?: unknown }>(
+  const r = await llmJson<{ verdict?: unknown; summary?: unknown; drivers?: unknown; risks?: unknown; plan?: unknown }>(
     "You are a careful equity and derivatives analyst writing educational commentary for a paper-trading simulator. Base every claim on the data given. Never promise returns or give personal financial advice.",
     `${context}\n\nReply with JSON only: {"verdict": "bullish"|"bearish"|"neutral", "summary": string (max 80 words), "drivers": string[] (3 to 4 items: what supports the view, citing numbers), "risks": string[] (2 to 3 items), "plan": string (max 45 words: an example risk-managed approach for this horizon, e.g. entry zone, stop below support, target near resistance, position sizing)}`,
     { maxTokens: 1600, temperature: 0.25 },
@@ -198,32 +109,7 @@ export async function horizonNarrative(context: string, fallback: Omit<HorizonNa
   return { ...fallback, model: "rules-engine", generatedByAi: false };
 }
 
-export type ChatTurn = { role: "user" | "assistant"; content: string };
+export type { ChatTurn };
 
-/** Plain-text chat completion. Returns null without a key or on failure so the caller can fall back. */
-export async function groqChat(system: string, turns: ChatTurn[]): Promise<string | null> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return null;
-  const model = process.env.GROQ_MODEL || DEFAULT_MODEL;
-  try {
-    const res = await fetch(GROQ_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        temperature: 0.35,
-        max_tokens: 1400,
-        ...(model.includes("gpt-oss") ? { reasoning_effort: "low", include_reasoning: false } : {}),
-        messages: [{ role: "system", content: system }, ...turns],
-      }),
-      signal: AbortSignal.timeout(25_000),
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const text = json.choices?.[0]?.message?.content?.trim();
-    return text || null;
-  } catch {
-    return null;
-  }
-}
+/** Plain-text chat completion. Returns null when no model is available so the caller can fall back. */
+export const llmChat = (system: string, turns: ChatTurn[]): Promise<string | null> => chat(system, turns);

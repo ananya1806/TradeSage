@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { placeOrderAction } from "@/actions/trade";
 import { FormMessage, Submit } from "./ActionForm";
 import { useLiveQuote } from "@/lib/live";
@@ -28,6 +28,17 @@ export function OrderTicket({ symbol, initial, currency, accountCurrency, fxRate
   const [qty, setQty] = useState(fractional ? "0.1" : "1");
   const [price, setPrice] = useState("");
   const [bracket, setBracket] = useState(false);
+  // One id per intended order: a double click or a retry resends the same id and cannot trade twice.
+  // It is created in the browser after load (not during render) and replaced once an order succeeds.
+  const [requestId, setRequestId] = useState("");
+  const lastState = useRef(state);
+  useEffect(() => {
+    setRequestId(crypto.randomUUID());
+  }, []);
+  useEffect(() => {
+    if (state !== lastState.current && state?.ok) setRequestId(crypto.randomUUID());
+    lastState.current = state;
+  }, [state]);
 
   // The chart's right-click menu can pre-fill a limit order at the clicked price.
   useEffect(() => {
@@ -63,6 +74,7 @@ export function OrderTicket({ symbol, initial, currency, accountCurrency, fxRate
     <form action={formAction} className="card card-pad space-y-4">
       <input type="hidden" name="symbol" value={symbol} />
       <input type="hidden" name="side" value={side} />
+      <input type="hidden" name="requestId" value={requestId} />
       {closed && (
         <p className="rounded-lg border border-amber-300/30 bg-amber-300/5 px-3 py-2 text-xs leading-relaxed text-amber-200">
           Market {q?.st === "pre" ? "pre-open" : q?.st === "post" ? "after hours" : "closed"}. Market orders are queued as after-market orders and fill at the next session&apos;s opening price. Limit and stop orders wait for the session.

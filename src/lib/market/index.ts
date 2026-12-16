@@ -2,6 +2,8 @@ import { SymbolError, type Candle, type Quote, type RangeId, type SearchResult, 
 import { NOT_FOUND, fetchLiveCandles, fetchLiveQuote, fetchLiveRange, fetchLiveSearch } from "./live";
 import { hashString, mulberry32, simulatedBasePrice, simulatedCandles, simulatedQuote, simulatedRangeCandles } from "./simulated";
 import { INDEX_INSTRUMENTS, INSTRUMENTS, MARKETS, findInstrument, inferMarket, inferType, type MarketId } from "./catalog";
+import { sharedQuoteCache } from "./shared-cache";
+import { emitMetric } from "../metrics";
 
 export { INSTRUMENTS, INDEX_INSTRUMENTS, MARKETS, findInstrument, inferMarket, inferType };
 export type { Candle, Quote, Timeframe, MarketId };
@@ -14,6 +16,10 @@ const DAILY_TTL_MS = 10 * 60_000;
 const LIVE_COOLDOWN_MS = 30_000;
 const FAILURES_BEFORE_COOLDOWN = 3;
 const MAX_CONCURRENCY = 8;
+/** The shared cache is an optimisation: never let it hold up a quote for longer than this. */
+const SHARED_CACHE_TIMEOUT_MS = 800;
+/** How long the last real price may be shown after the feed stops answering (the same 90 s as the shared cache). */
+const STALE_PRICE_MAX_MS = 90_000;
 
 type Entry<T> = { value: T; expires: number };
 const quoteCache = new Map<string, Entry<Quote>>();
@@ -60,6 +66,15 @@ function markUnknown(symbol: string) {
   unknownCache.set(symbol, Date.now() + UNKNOWN_TTL_MS);
 }
 
+async function bestEffort<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("shared quote cache timed out")), SHARED_CACHE_TIMEOUT_MS); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function isKnownUnknown(symbol: string): boolean {
   const until = unknownCache.get(symbol);
   if (until == null) return false;
@@ -72,19 +87,42 @@ function isKnownUnknown(symbol: string): boolean {
  * Latest quote. Prices are only ever real or, for the curated catalog while the feed is down, a
  * labelled simulation. A symbol the data source does not recognise throws SymbolError("unknown"),
  * and an unreachable source throws SymbolError("unavailable") for anything outside the catalog:
- * we never invent prices for names we cannot verify. Concurrent calls share one fetch.
+ * we never invent prices for names we cannot verify. Concurrent calls share one fetch. Lookups go
+ * instance memory first, then the table shared by all instances (real prices up to 90 seconds old,
+ * see quote-cache.ts), and only then the price feed.
  */
 export async function getQuote(symbol: string): Promise<Quote> {
   const hit = quoteCache.get(symbol);
-  if (hit && hit.expires > Date.now()) return hit.value;
+  if (hit && hit.expires > Date.now()) {
+    emitMetric("QuoteLocalHit");
+    return hit.value;
+  }
   const known = !!findInstrument(symbol);
   if (!known && isKnownUnknown(symbol)) throw new SymbolError("unknown", symbol);
   const pending = inflight.get(symbol);
-  if (pending) return pending;
+  if (pending) {
+    emitMetric("QuoteLocalHit");
+    return pending;
+  }
 
   const p = (async () => {
+    const shared = await sharedQuoteCache().catch(() => null);
+    if (shared) {
+      try {
+        const cached = await bestEffort(shared.get(symbol));
+        if (cached) {
+          emitMetric("QuoteSharedHit");
+          quoteCache.set(symbol, { value: cached, expires: Date.now() + QUOTE_TTL_MS });
+          return cached;
+        }
+        emitMetric("QuoteSharedMiss");
+      } catch {
+        emitMetric("QuoteSharedError");
+      }
+    }
     let live: Awaited<ReturnType<typeof fetchLiveQuote>> = null;
     if (liveAvailable()) {
+      emitMetric("QuoteUpstreamFetch");
       live = await fetchLiveQuote(symbol);
       // "Not found" is an answer, not a failure: it must not trip the outage breaker.
       recordResult(live !== null);
@@ -95,10 +133,18 @@ export async function getQuote(symbol: string): Promise<Quote> {
     }
     let quote: Quote;
     if (live && live !== NOT_FOUND) quote = live;
-    else if (hit) quote = hit.value; // upstream hiccup: keep showing the last real price
+    else if (hit && hit.value.source === "live" && Date.now() - hit.value.asOf <= STALE_PRICE_MAX_MS) quote = hit.value; // short upstream hiccup: keep the last real price, but only while it is recent
     else if (known) quote = simulatedQuote(symbol);
     else throw new SymbolError("unavailable", symbol);
     quoteCache.set(symbol, { value: quote, expires: Date.now() + (live && live !== NOT_FOUND ? QUOTE_TTL_MS : 15_000) });
+    // Share only prices the feed just gave us, never a stale fallback or a simulation.
+    if (shared && live && live !== NOT_FOUND) {
+      try {
+        await bestEffort(shared.put(quote));
+      } catch {
+        emitMetric("QuoteSharedError");
+      }
+    }
     return quote;
   })().finally(() => inflight.delete(symbol));
   inflight.set(symbol, p);

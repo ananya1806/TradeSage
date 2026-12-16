@@ -82,6 +82,34 @@ describe("when the data source is unreachable", () => {
   });
 });
 
+describe("the last real price after the feed stops answering", () => {
+  it("is not reused once it is older than 90 seconds (announced fix for audit defect 2)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let up = true;
+    const { getQuote } = await load(async () => {
+      if (!up) throw new Error("network down");
+      return ok(42);
+    });
+    expect((await getQuote("ABCD")).price).toBe(42);
+    up = false;
+    vi.setSystemTime(Date.now() + 120_000);
+    await expect(getQuote("ABCD")).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("shows a labelled simulation, never an old real price, for catalog symbols", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let up = true;
+    const { getQuote } = await load(async () => {
+      if (!up) throw new Error("network down");
+      return ok(42);
+    });
+    expect((await getQuote("AAPL")).source).toBe("live");
+    up = false;
+    vi.setSystemTime(Date.now() + 120_000);
+    expect((await getQuote("AAPL")).source).toBe("simulated");
+  });
+});
+
 describe("trading an unknown symbol", () => {
   it("is refused with a clear error", async () => {
     vi.resetModules();

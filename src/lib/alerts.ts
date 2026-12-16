@@ -1,5 +1,5 @@
 import type { Db } from "@/db";
-import { newId, nowIso, putItem, queryAll, row, updateItem } from "@/db/dynamo";
+import { newId, nowIso, putItem, queryAll, row, scanAll, updateItem } from "@/db/dynamo";
 import type { AlertRow } from "@/db/rows";
 import { SymbolError, getQuote, normalizeSymbol } from "./market";
 import type { Quote } from "./market/types";
@@ -56,7 +56,17 @@ export async function cancelAlert(db: Db, userId: string, id: string) {
   });
 }
 
-export async function evaluateAlerts(db: Db, quotes: Map<string, Quote>): Promise<number> {
+/** Symbols that have at least one active alert (reads the sparse active-alerts index). */
+export async function activeAlertSymbols(db: Db): Promise<string[]> {
+  const items = await scanAll<{ activeSymbol: string }>(db, "alerts", { IndexName: "active-by-symbol", ProjectionExpression: "activeSymbol", max: 20_000 });
+  return [...new Set(items.map((i) => i.activeSymbol))];
+}
+
+/**
+ * Fires every active alert whose target the quotes have reached. `onFired` runs once per alert that
+ * this call fired (not for one a racing check fired first), for example to send an email.
+ */
+export async function evaluateAlerts(db: Db, quotes: Map<string, Quote>, onFired?: (alert: AlertRow, price: number) => Promise<void>): Promise<number> {
   const symbols = [...quotes.keys()];
   if (!symbols.length) return 0;
   const active = (
@@ -80,7 +90,10 @@ export async function evaluateAlerts(db: Db, quotes: Map<string, Quote>): Promis
       names: { "#st": "status" },
       values: { ":active": "active" },
     });
-    if (fired) n++;
+    if (fired) {
+      n++;
+      if (onFired) await onFired(a, q.price).catch((e) => console.error("alert follow-up failed", e));
+    }
   }
   return n;
 }

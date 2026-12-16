@@ -127,6 +127,102 @@ describe("executeTrade", () => {
   });
 });
 
+describe("executeTrade idempotency", () => {
+  const withId = (userId: string, requestId: string, symbol = "AAPL", side: "buy" | "sell" = "buy", quantity = 10) =>
+    executeTrade(db, { userId, symbol, side, quantity, requestId }, fixedQuote(100), fixedFx);
+
+  it("returns the first result for a repeated request and trades only once", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    const first = await withId(userId, "req-aaaa-0001");
+    const second = await withId(userId, "req-aaaa-0001");
+    expect(first.replayed).toBeUndefined();
+    expect(second).toMatchObject({ id: first.id, totalCents: first.totalCents, cashAfterCents: first.cashAfterCents, replayed: true });
+    expect(await cash(userId)).toBe(1_000_000 - first.totalCents);
+    expect(await listTrades(db, userId)).toHaveLength(1);
+  });
+
+  it("trades exactly once when the same request arrives many times in parallel", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    const results = await Promise.all(Array.from({ length: 12 }, () => withId(userId, "req-par-0001")));
+    expect(new Set(results.map((r) => r.id)).size).toBe(1);
+    expect(results.filter((r) => !r.replayed)).toHaveLength(1);
+    expect(await listTrades(db, userId)).toHaveLength(1);
+    expect(await cash(userId)).toBe(1_000_000 - 100_000);
+  });
+
+  it("treats different request ids as different orders", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    await withId(userId, "req-aaaa-0001");
+    await withId(userId, "req-aaaa-0002");
+    expect(await listTrades(db, userId)).toHaveLength(2);
+    expect(await cash(userId)).toBe(1_000_000 - 200_000);
+  });
+
+  it("refuses to reuse a request id for a different order, and changes nothing", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    await withId(userId, "req-aaaa-0001", "AAPL", "buy", 10);
+    await expect(withId(userId, "req-aaaa-0001", "AAPL", "buy", 11)).rejects.toMatchObject({ code: "REQUEST_REUSED" });
+    await expect(withId(userId, "req-aaaa-0001", "MSFT", "buy", 10)).rejects.toMatchObject({ code: "REQUEST_REUSED" });
+    expect(await listTrades(db, userId)).toHaveLength(1);
+  });
+
+  it("scopes request ids to the user", async () => {
+    const a = await createTestUser(db, 1_000_000);
+    const b = await createTestUser(db, 1_000_000);
+    await withId(a, "req-same-0001");
+    const r = await withId(b, "req-same-0001");
+    expect(r.replayed).toBeUndefined();
+    expect(await listTrades(db, b)).toHaveLength(1);
+  });
+
+  it("does not store a request that failed, so it can be retried", async () => {
+    const userId = await createTestUser(db, 5_000); // $50: cannot afford 10 x $100
+    await expect(withId(userId, "req-fail-0001")).rejects.toMatchObject({ code: "INSUFFICIENT_FUNDS" });
+    await adjustCredits(db, { userId, actorId: userId, amountCents: 1_000_000, originalCurrency: "USD", originalCents: 1_000_000, note: "top up" });
+    const r = await withId(userId, "req-fail-0001");
+    expect(r.replayed).toBeUndefined();
+    expect(await listTrades(db, userId)).toHaveLength(1);
+  });
+
+  it("rejects a malformed request id", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    await expect(withId(userId, "short")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(withId(userId, "has spaces in it!")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(await listTrades(db, userId)).toHaveLength(0);
+  });
+
+  it("still enforces the funds check on a replay-free first attempt under concurrency", async () => {
+    const userId = await createTestUser(db, 500_000); // five $1,000 lots
+    const results = await Promise.allSettled(Array.from({ length: 20 }, (_, i) => withId(userId, `req-conc-${String(i).padStart(4, "0")}`)));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(5);
+    expect(await cash(userId)).toBe(0);
+  });
+});
+
+describe("executeTrade refuses unreliable data (announced fix for audit defects 1 and 3)", () => {
+  const simulated = async (symbol: string) => ({ ...(await fixedQuote(100)(symbol)), source: "simulated" as const });
+
+  it("refuses to trade at a simulated price and changes nothing", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    const err = await executeTrade(db, { userId, symbol: "AAPL", side: "buy", quantity: 1 }, simulated, fixedFx).catch((e) => e);
+    expect(err).toBeInstanceOf(TradeError);
+    expect(err.code).toBe("PRICE_UNAVAILABLE");
+    expect(await cash(userId)).toBe(1_000_000);
+    expect(await listPositions(db, userId)).toHaveLength(0);
+  });
+
+  it("refuses a cross-currency trade on a fallback exchange rate, but not a same-currency one", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    const approximate = async () => ({ rate: 80, live: false });
+    const err = await executeTrade(db, { userId, symbol: "TCS.NS", side: "buy", quantity: 1 }, fixedQuote(100, { currency: "INR" }), approximate).catch((e) => e);
+    expect(err).toBeInstanceOf(TradeError);
+    expect(err.code).toBe("FX_UNAVAILABLE");
+    expect(await cash(userId)).toBe(1_000_000);
+    const sameCurrency = await executeTrade(db, { userId, symbol: "AAPL", side: "buy", quantity: 1 }, fixedQuote(100), async () => ({ rate: 1, live: false }));
+    expect(sameCurrency.totalCents).toBe(10_000);
+  });
+});
+
 describe("wallet", () => {
   it("records admin grants and refills with consistent balances", async () => {
     const userId = await createTestUser(db, 100_000);

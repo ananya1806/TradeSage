@@ -1,9 +1,10 @@
 import type { Db } from "@/db";
-import { getItem, newId, nowIso, putItem, queryAll, row, scanAll, updateItem } from "@/db/dynamo";
+import { getItem, newId, nowIso, putItem, queryAll, row, scanAll, updateItem, updateTx } from "@/db/dynamo";
 import type { OrderRow } from "@/db/rows";
 import { SymbolError, getCandles, getQuote, getQuotes, normalizeSymbol } from "./market";
 import { allowsFractional, isTradable } from "./market/catalog";
 import type { Quote } from "./market/types";
+import type { FxFn } from "./market/fx";
 import { executeTrade, roundQty, TradeError, validateQuantity } from "./trading";
 import { logActivity } from "./activity";
 import { LIMITS } from "./limits";
@@ -145,22 +146,46 @@ export async function cancelOrder(db: Db, userId: string, orderId: string): Prom
  * Fills one order at `fillPrice`. The order is first claimed (open -> filling) with a conditional
  * update, so two concurrent matchers can never fill the same order twice.
  */
-export async function fillOrder(db: Db, order: OrderRow, fillPrice: number, quoteFn: QuoteFn = getQuote): Promise<"filled" | "rejected" | "skipped"> {
-  const claimed = await setStatus(db, order, { status: "filling" }, { from: "open" });
+export async function fillOrder(db: Db, order: OrderRow, fillPrice: number, quoteFn: QuoteFn = getQuote, fxFn?: FxFn): Promise<"filled" | "rejected" | "skipped"> {
+  const claimed = await setStatus(db, order, { status: "filling", claimedAt: nowIso() }, { from: "open" });
   if (!claimed) return "skipped";
   try {
     const result = await executeTrade(
       db,
-      { userId: order.userId, symbol: order.symbol, side: order.side, quantity: order.quantity, orderType: order.type, allowClosedMarket: true },
-      async (s) => ({ ...(await quoteFn(s)), price: fillPrice }),
+      {
+        userId: order.userId,
+        symbol: order.symbol,
+        side: order.side,
+        quantity: order.quantity,
+        orderType: order.type,
+        allowClosedMarket: true,
+        // The order is marked filled in the same transaction as its trade, so a crash can never leave a
+        // trade behind an order that still looks unfilled.
+        alsoWrite: (tradeId) => [
+          updateTx(db, "orders", { userId: order.userId, id: order.id }, {
+            set: { status: "filled", tradeId, closedAt: nowIso() },
+            remove: ["openSymbol"],
+            condition: "#st = :filling",
+            names: { "#st": "status" },
+            values: { ":filling": "filling" },
+          }),
+        ],
+      },
+      // `fillPrice` always comes from a live quote or a real daily bar, never a simulation.
+      async (s) => ({ ...(await quoteFn(s)), price: fillPrice, source: "live" as const }),
+      fxFn,
     );
-    await setStatus(db, order, { status: "filled", tradeId: result.id, closedAt: nowIso() });
     if (order.ocoGroup) {
       const siblings = (await userOrders(db, order.userId, "open")).filter((o) => o.ocoGroup === order.ocoGroup && o.id !== order.id);
       for (const o of siblings) await setStatus(db, o, { status: "cancelled", closedAt: nowIso(), reason: "Other side of the bracket filled" }, { from: "open" });
     }
     return "filled";
   } catch (e) {
+    if (e instanceof TradeError && (e.code === "PRICE_UNAVAILABLE" || e.code === "FX_UNAVAILABLE")) {
+      // A data outage is not the order's fault: put it back and try again at the next check.
+      await setStatus(db, order, { status: "open" }, { reopen: order.symbol });
+      return "skipped";
+    }
     if (e instanceof TradeError) {
       await setStatus(db, order, { status: "rejected", reason: e.message, closedAt: nowIso() });
       return "rejected";
@@ -179,7 +204,7 @@ export async function matchOrders(db: Db, quotes: Map<string, Quote>): Promise<n
   for (const o of open) {
     const q = quotes.get(o.symbol);
     // Orders only trigger on prices from an open session, never on a stale closing price.
-    if (q && q.marketState === "open" && shouldTrigger(o, q.price) && (await fillOrder(db, o, q.price)) === "filled") filled++;
+    if (q && q.source === "live" && q.marketState === "open" && shouldTrigger(o, q.price) && (await fillOrder(db, o, q.price)) === "filled") filled++;
   }
   return filled;
 }
@@ -200,7 +225,9 @@ export async function sweepOpenOrders(db: Db): Promise<number> {
   for (const o of open) {
     let candles: Awaited<ReturnType<typeof getCandles>>["candles"];
     try {
-      ({ candles } = await getCandles(o.symbol, "1D"));
+      const res = await getCandles(o.symbol, "1D");
+      if (res.source !== "live") continue; // simulated bars are for display only: leave the order for the next sweep
+      candles = res.candles;
     } catch (e) {
       if (e instanceof SymbolError) continue; // no verifiable prices right now: leave the order for the next sweep
       throw e;
@@ -218,6 +245,18 @@ export async function sweepOpenOrders(db: Db): Promise<number> {
     }
   }
   return filled;
+}
+
+/**
+ * Puts back orders left in `filling` by a run that stopped before its trade committed (the order and
+ * its trade commit together, so no trade exists for them). Returns how many were reopened.
+ */
+export async function reopenStuckOrders(db: Db, olderThanMs = 10 * 60_000): Promise<number> {
+  const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+  const stuck = (await scanAll(db, "orders", { FilterExpression: "#s = :f AND #c < :cut", ExpressionAttributeNames: { "#s": "status", "#c": "claimedAt" }, ExpressionAttributeValues: { ":f": "filling", ":cut": cutoff } })).map((i) => row<OrderRow>(i));
+  let n = 0;
+  for (const o of stuck) if (await setStatus(db, o, { status: "open" }, { from: "filling", reopen: o.symbol })) n++;
+  return n;
 }
 
 export async function listOrders(db: Db, userId: string, status: "open" | "closed", limit = 200) {

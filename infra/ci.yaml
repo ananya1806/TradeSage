@@ -76,6 +76,18 @@ Resources:
                   - dynamodb:*
                   - ssm:GetParameter
                 Resource: "*"
+              - Sid: ScheduledJobs
+                Effect: Allow
+                Action:
+                  - events:PutRule
+                  - events:DeleteRule
+                  - events:DescribeRule
+                  - events:PutTargets
+                  - events:RemoveTargets
+                  - events:TagResource
+                  - events:UntagResource
+                  - events:ListTagsForResource
+                Resource: !Sub "arn:aws:events:*:${AWS::AccountId}:rule/tradesage-*"
               - Sid: RolesForTradesage
                 Effect: Allow
                 Action:

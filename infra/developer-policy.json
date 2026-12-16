@@ -1,0 +1,199 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadEverything",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:Describe*",
+        "cloudformation:List*",
+        "cloudformation:Get*",
+        "lambda:Get*",
+        "lambda:List*",
+        "apigateway:GET",
+        "cloudfront:Get*",
+        "cloudfront:List*",
+        "dynamodb:Describe*",
+        "dynamodb:List*",
+        "logs:Describe*",
+        "logs:Get*",
+        "logs:FilterLogEvents",
+        "logs:StartQuery",
+        "logs:GetQueryResults",
+        "cloudwatch:Describe*",
+        "cloudwatch:Get*",
+        "cloudwatch:List*",
+        "cognito-idp:Describe*",
+        "cognito-idp:List*",
+        "wafv2:Get*",
+        "wafv2:List*",
+        "sns:Get*",
+        "sns:List*",
+        "iam:GetRole",
+        "iam:ListRoles",
+        "sts:GetCallerIdentity",
+        "servicequotas:Get*",
+        "servicequotas:List*",
+        "ses:Get*",
+        "ses:List*",
+        "bedrock:Get*",
+        "bedrock:List*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DeployTradesage",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:*"
+      ],
+      "Resource": [
+        "arn:aws:cloudformation:*:*:stack/tradesage-*/*",
+        "arn:aws:cloudformation:*:*:stack/aws-sam-cli-managed-*/*"
+      ]
+    },
+    {
+      "Sid": "TransformAndValidate",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:GetTemplateSummary",
+        "cloudformation:ValidateTemplate",
+        "cloudformation:CreateChangeSet"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "BucketsAndSecret",
+      "Effect": "Allow",
+      "Action": [
+        "s3:*"
+      ],
+      "Resource": [
+        "arn:aws:s3:::tradesage-*",
+        "arn:aws:s3:::tradesage-*/*"
+      ]
+    },
+    {
+      "Sid": "Services",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:*",
+        "apigateway:*",
+        "cloudfront:*",
+        "wafv2:*",
+        "sns:*",
+        "cloudwatch:*",
+        "logs:*",
+        "cognito-idp:*",
+        "dynamodb:*"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Schedules",
+      "Effect": "Allow",
+      "Action": [
+        "events:PutRule",
+        "events:DeleteRule",
+        "events:DescribeRule",
+        "events:PutTargets",
+        "events:RemoveTargets",
+        "events:TagResource",
+        "events:UntagResource",
+        "events:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:events:*:*:rule/tradesage-*"
+    },
+    {
+      "Sid": "SigningSecret",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetParameter",
+        "ssm:PutParameter",
+        "ssm:AddTagsToResource"
+      ],
+      "Resource": "arn:aws:ssm:*:*:parameter/tradesage/*"
+    },
+    {
+      "Sid": "RolesForTradesage",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:DeleteRole",
+        "iam:GetRole",
+        "iam:PassRole",
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:GetRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole"
+      ],
+      "Resource": "arn:aws:iam::*:role/tradesage-*"
+    },
+    {
+      "Sid": "EmailSetup",
+      "Effect": "Allow",
+      "Action": [
+        "ses:CreateEmailIdentity",
+        "ses:DeleteEmailIdentity",
+        "ses:PutAccountDetails"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ModelAccessAndQuotas",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:PutUseCaseForModelAccess",
+        "aws-marketplace:ViewSubscriptions",
+        "aws-marketplace:Subscribe",
+        "servicequotas:RequestServiceQuotaIncrease"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "AccountSummary",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetAccountSummary",
+        "iam:ListVirtualMFADevices",
+        "iam:GetAccountPasswordPolicy"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ManageOwnLogin",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetUser",
+        "iam:ChangePassword",
+        "iam:ListMFADevices",
+        "iam:ListAccessKeys",
+        "iam:GetAccessKeyLastUsed",
+        "iam:CreateAccessKey",
+        "iam:UpdateAccessKey",
+        "iam:DeleteAccessKey",
+        "iam:CreateVirtualMFADevice",
+        "iam:EnableMFADevice",
+        "iam:ResyncMFADevice",
+        "iam:DeactivateMFADevice",
+        "iam:DeleteVirtualMFADevice"
+      ],
+      "Resource": [
+        "arn:aws:iam::*:user/${aws:username}",
+        "arn:aws:iam::*:mfa/${aws:username}"
+      ]
+    },
+    {
+      "Sid": "CliBrowserLogin",
+      "Effect": "Allow",
+      "Action": [
+        "signin:AuthorizeOAuth2Access",
+        "signin:CreateOAuth2Token"
+      ],
+      "Resource": "arn:aws:signin:*:*:oauth2/public-client/*"
+    }
+  ]
+}
