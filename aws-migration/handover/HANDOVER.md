@@ -107,6 +107,13 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - Metrics: `TradeFilled`, `TradeReplayed`, `TradeRejected` (by code), `TradeFailed`, `TradeLatencyMs`.
 - Not yet run on AWS. The stack adds a function, an authorizer and alarms, so the first deploy needs a look at the change set.
 
+## Load test (B3)
+- `npm run load:test -- --url <TradeUrl output> [--users 20] [--fills 5] [--concurrency 50] [--symbol BTC-USD] [--qty 0.001] [--keep]` (script: `scripts/load-test.ts`). Set `TABLE_PREFIX=tradesage-dev`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (outputs of the auth stack) and your own non-root AWS profile. It refuses to run unless `TABLE_PREFIX` contains `dev`.
+- It creates throwaway users in the real pool with cash for about `--fills` orders, sends each of them three times as many orders as they can afford, and sends every order twice with the same request id, all at `POST /v1/trade` with real ID tokens. Then it reads every account back from DynamoDB and checks: cash never below zero, cash equals the ledger total, stored trades equal what the API reported, ledger buys equal trades, shares held equal shares bought. It prints latency (p50, p95, p99, max), throughput, status codes, and exits 1 on any problem or any 429, 5xx or timeout.
+- Uses BTC-USD because the market is open around the clock. Test users are deleted afterwards unless `--keep`.
+- Run it only after the Lambda concurrency limit has been raised (10 is too low and will show as 429s). Not yet run on AWS: record the first result here.
+- The checking logic (`src/trade/loadtest.ts`) has its own tests.
+
 ## Open items before handover
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
 - **SES:** verify a sender address in the SES console and submit the production-access request (needs a person, takes AWS about a day). Cognito uses its built-in sender, about 50 emails a day, until then.
