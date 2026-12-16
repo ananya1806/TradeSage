@@ -3,7 +3,7 @@
 **Goal: full replication.** Every feature on Vercel today must work on AWS, tracked in `04-feature-parity-checklist.md`. Work happens in a new repository.
 
 **Person A:** phase 1 (foundation, web stack, security edge, auto-deploy and monitoring, Cognito set up on its own), then also B1 (DynamoDB) and B2 (Cognito in the app). **All done.**
-**Person B:** B3 trading, B4 AI and jobs, B5 final testing, plus the report, presentation and demo.
+**Person B:** B3 trading, B4 AI and jobs, B5 final testing.
 
 Put names against A and B.
 
@@ -48,7 +48,7 @@ flowchart LR
 
 **Before starting B3,** B should request Bedrock model access (needed for B4) and read the handover, audit and parity checklist.
 
-**Open before B5 load tests:** the Lambda concurrency limit is 10; an increase to 1000 was requested on 6 Dec 2026 and is pending.
+**Lambda concurrency:** raised from 10 to 1000 (requested 6 Dec 2026, approved by AWS), so B5 load tests can run.
 
 **Cost to confirm first:** WAF and a custom domain bill monthly even with no traffic. A confirms with you before enabling either.
 
@@ -57,7 +57,7 @@ flowchart LR
 | Phase | Steps | Effort |
 |---|---|---|
 | A | A1-A6, B1, B2 | Done |
-| B | B3-B5 | Several days, plus the report, presentation and demo |
+| B | B3-B5 | Several days |
 
 ## 4. Working together
 - One shared AWS account with a separate IAM identity each; no shared root login.
