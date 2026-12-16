@@ -199,6 +199,30 @@ describe("executeTrade idempotency", () => {
   });
 });
 
+describe("executeTrade refuses unreliable data (announced fix for audit defects 1 and 3)", () => {
+  const simulated = async (symbol: string) => ({ ...(await fixedQuote(100)(symbol)), source: "simulated" as const });
+
+  it("refuses to trade at a simulated price and changes nothing", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    const err = await executeTrade(db, { userId, symbol: "AAPL", side: "buy", quantity: 1 }, simulated, fixedFx).catch((e) => e);
+    expect(err).toBeInstanceOf(TradeError);
+    expect(err.code).toBe("PRICE_UNAVAILABLE");
+    expect(await cash(userId)).toBe(1_000_000);
+    expect(await listPositions(db, userId)).toHaveLength(0);
+  });
+
+  it("refuses a cross-currency trade on a fallback exchange rate, but not a same-currency one", async () => {
+    const userId = await createTestUser(db, 1_000_000);
+    const approximate = async () => ({ rate: 80, live: false });
+    const err = await executeTrade(db, { userId, symbol: "TCS.NS", side: "buy", quantity: 1 }, fixedQuote(100, { currency: "INR" }), approximate).catch((e) => e);
+    expect(err).toBeInstanceOf(TradeError);
+    expect(err.code).toBe("FX_UNAVAILABLE");
+    expect(await cash(userId)).toBe(1_000_000);
+    const sameCurrency = await executeTrade(db, { userId, symbol: "AAPL", side: "buy", quantity: 1 }, fixedQuote(100), async () => ({ rate: 1, live: false }));
+    expect(sameCurrency.totalCents).toBe(10_000);
+  });
+});
+
 describe("wallet", () => {
   it("records admin grants and refills with consistent balances", async () => {
     const userId = await createTestUser(db, 100_000);

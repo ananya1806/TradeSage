@@ -44,6 +44,6 @@ export function fixedQuote(price: number, opts: { currency?: string; type?: Inst
     marketState: opts.closed ? "closed" : "open",
     marketTime: Date.now(),
     asOf: Date.now(),
-    source: "simulated",
+    source: "live",
   });
 }

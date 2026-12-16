@@ -11,7 +11,7 @@ export type TradeInvoker = (payload: Record<string, unknown>) => Promise<TradeOu
 
 const CODES: ReadonlySet<string> = new Set<TradeErrorCode>([
   "INVALID_SYMBOL", "INVALID_QUANTITY", "NOT_TRADABLE", "UNKNOWN_SYMBOL", "INSUFFICIENT_FUNDS", "INSUFFICIENT_SHARES",
-  "POSITION_LIMIT", "NO_ACCOUNT", "STALE_ACCOUNT", "MARKET_CLOSED", "INVALID_REQUEST", "REQUEST_REUSED",
+  "POSITION_LIMIT", "NO_ACCOUNT", "STALE_ACCOUNT", "MARKET_CLOSED", "INVALID_REQUEST", "REQUEST_REUSED", "PRICE_UNAVAILABLE", "FX_UNAVAILABLE",
 ]);
 
 async function invokeLambda(payload: Record<string, unknown>): Promise<TradeOutcome> {

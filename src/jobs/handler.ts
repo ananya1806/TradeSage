@@ -4,7 +4,7 @@ import { emailFiredAlert, type SendEmail } from "@/lib/alertEmail";
 import { getQuotes } from "@/lib/market";
 import type { Quote } from "@/lib/market/types";
 import { emitMetric } from "@/lib/metrics";
-import { sweepOpenOrders } from "@/lib/orders";
+import { reopenStuckOrders, sweepOpenOrders } from "@/lib/orders";
 import { resolveDuePredictions } from "@/lib/predictions";
 
 /**
@@ -21,7 +21,8 @@ export async function runJob(db: Db, job: string, deps: JobDeps = {}): Promise<R
   const started = Date.now();
   let result: Record<string, number>;
   if (job === "sweep") {
-    result = { filled: await sweepOpenOrders(db), resolved: await resolveDuePredictions(db) };
+    const reopened = await reopenStuckOrders(db);
+    result = { filled: await sweepOpenOrders(db), resolved: await resolveDuePredictions(db), reopened };
   } else if (job === "alerts") {
     const symbols = await activeAlertSymbols(db);
     if (!symbols.length) result = { symbols: 0, fired: 0 };

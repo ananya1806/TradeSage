@@ -20,7 +20,9 @@ export type TradeErrorCode =
   | "STALE_ACCOUNT"
   | "MARKET_CLOSED"
   | "INVALID_REQUEST"
-  | "REQUEST_REUSED";
+  | "REQUEST_REUSED"
+  | "PRICE_UNAVAILABLE"
+  | "FX_UNAVAILABLE";
 
 export class TradeError extends Error {
   readonly code: TradeErrorCode;
@@ -44,6 +46,11 @@ export type TradeInput = {
    * first result and never trades twice; reusing it for a different order is refused.
    */
   requestId?: string;
+  /**
+   * Extra writes to commit in the same transaction as the trade (given the new trade id). The order
+   * matcher uses it to mark the order filled atomically with the trade that fills it.
+   */
+  alsoWrite?: (tradeId: string) => TransactItem[];
 };
 
 export type TradeResult = {
@@ -118,9 +125,11 @@ export async function executeTrade(db: Db, input: TradeInput, quoteFn: QuoteFn =
     quote = await quoteFn(symbol);
   } catch (e) {
     // Only instruments the data source recognises can be traded.
-    if (e instanceof SymbolError) throw new TradeError("UNKNOWN_SYMBOL", e.message);
+    if (e instanceof SymbolError) throw new TradeError(e.code === "unavailable" ? "PRICE_UNAVAILABLE" : "UNKNOWN_SYMBOL", e.message);
     throw e;
   }
+  // Never trade at an invented price: when the feed is down the app shows a labelled simulation, which is for display only.
+  if (quote.source !== "live") throw new TradeError("PRICE_UNAVAILABLE", "Live prices are unavailable right now, so trading is paused. Please try again in a moment.");
   if (!isTradable(quote.type)) throw new TradeError("NOT_TRADABLE", "Indices cannot be traded directly. Trade an ETF or future that tracks it.");
   // Like a real broker: no instant fills while the exchange is shut. Callers queue the order instead.
   if (quote.marketState !== "open" && !input.allowClosedMarket) {
@@ -134,6 +143,8 @@ export async function executeTrade(db: Db, input: TradeInput, quoteFn: QuoteFn =
   if (!acctInfo || acctInfo.cashCents === undefined) throw new TradeError("NO_ACCOUNT", "Account not found.");
   const accountCurrency = acctInfo.currency ?? "USD";
   const fx = await fxFn(quote.currency, accountCurrency);
+  // The reference rates used to render balances are approximate and must never settle a trade.
+  if (quote.currency !== accountCurrency && !fx.live) throw new TradeError("FX_UNAVAILABLE", "Live exchange rates are unavailable right now, so this trade can't be converted. Please try again in a moment.");
   const price = quote.price;
   const totalCents = Math.round(price * qty * fx.rate * 100);
   if (totalCents <= 0) throw new TradeError("INVALID_QUANTITY", "Order value is too small.");
@@ -205,6 +216,7 @@ export async function executeTrade(db: Db, input: TradeInput, quoteFn: QuoteFn =
       }
 
       const tradeId = newId();
+      if (input.alsoWrite) writes.push(...input.alsoWrite(tradeId));
       writes.push(walletTx(db, acct, { cashCents: newCash, positionCount, tradeCount: (acct.tradeCount ?? 0) + 1 }));
       writes.push(
         putTx(db, "trades", {

@@ -18,6 +18,8 @@ const FAILURES_BEFORE_COOLDOWN = 3;
 const MAX_CONCURRENCY = 8;
 /** The shared cache is an optimisation: never let it hold up a quote for longer than this. */
 const SHARED_CACHE_TIMEOUT_MS = 800;
+/** How long the last real price may be shown after the feed stops answering (the same 90 s as the shared cache). */
+const STALE_PRICE_MAX_MS = 90_000;
 
 type Entry<T> = { value: T; expires: number };
 const quoteCache = new Map<string, Entry<Quote>>();
@@ -131,7 +133,7 @@ export async function getQuote(symbol: string): Promise<Quote> {
     }
     let quote: Quote;
     if (live && live !== NOT_FOUND) quote = live;
-    else if (hit) quote = hit.value; // upstream hiccup: keep showing the last real price
+    else if (hit && hit.value.source === "live" && Date.now() - hit.value.asOf <= STALE_PRICE_MAX_MS) quote = hit.value; // short upstream hiccup: keep the last real price, but only while it is recent
     else if (known) quote = simulatedQuote(symbol);
     else throw new SymbolError("unavailable", symbol);
     quoteCache.set(symbol, { value: quote, expires: Date.now() + (live && live !== NOT_FOUND ? QUOTE_TTL_MS : 15_000) });

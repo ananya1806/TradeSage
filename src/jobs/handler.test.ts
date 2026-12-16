@@ -91,7 +91,7 @@ describe("alerts job", () => {
 
 describe("sweep job and events", () => {
   it("runs the sweep with nothing to do", async () => {
-    expect(await handleJobEvent(db, { job: "sweep" })).toEqual({ filled: 0, resolved: 0 });
+    expect(await handleJobEvent(db, { job: "sweep" })).toEqual({ filled: 0, resolved: 0, reopened: 0 });
   });
   it("rejects an unknown or missing job", async () => {
     await expect(handleJobEvent(db, { job: "nope" })).rejects.toThrow(/Unknown job/);
