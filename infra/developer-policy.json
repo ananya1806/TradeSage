@@ -185,6 +185,15 @@
         "arn:aws:iam::*:user/${aws:username}",
         "arn:aws:iam::*:mfa/${aws:username}"
       ]
+    },
+    {
+      "Sid": "CliBrowserLogin",
+      "Effect": "Allow",
+      "Action": [
+        "signin:AuthorizeOAuth2Access",
+        "signin:CreateOAuth2Token"
+      ],
+      "Resource": "arn:aws:signin:*:*:oauth2/public-client/*"
     }
   ]
 }
