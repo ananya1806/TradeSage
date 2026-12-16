@@ -37,6 +37,12 @@ export const TABLES = {
   settings: { name: "settings", pk: S("key") },
   /** Failed-login log for rate limiting; items expire on their own (TTL). */
   loginAttempts: { name: "login-attempts", pk: S("key"), sk: S("sk"), ttl: "expiresAt" },
+  /**
+   * One item per (user, request id) for trades, written in the same transaction as the trade
+   * itself, so a repeated request returns the first result instead of trading again. Expires
+   * after a day (TTL). The key is `<userId>#<requestId>`.
+   */
+  idempotency: { name: "idempotency", pk: S("requestKey"), ttl: "expiresAt" },
 } as const satisfies Record<string, TableDef>;
 
 export type TableKey = keyof typeof TABLES;

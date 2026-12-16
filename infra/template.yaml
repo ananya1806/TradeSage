@@ -346,6 +346,21 @@ Resources:
         - { Key: project, Value: tradesage }
         - { Key: stage, Value: !Ref StageName }
 
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "tradesage-${StageName}-idempotency"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification: { SSEEnabled: true }
+      AttributeDefinitions:
+        - { AttributeName: requestKey, AttributeType: S }
+      KeySchema:
+        - { AttributeName: requestKey, KeyType: HASH }
+      TimeToLiveSpecification: { AttributeName: expiresAt, Enabled: true }
+      Tags:
+        - { Key: project, Value: tradesage }
+        - { Key: stage, Value: !Ref StageName }
+
   WebLogs:
     Type: AWS::Logs::LogGroup
     Properties:

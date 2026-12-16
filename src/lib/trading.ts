@@ -18,7 +18,9 @@ export type TradeErrorCode =
   | "POSITION_LIMIT"
   | "NO_ACCOUNT"
   | "STALE_ACCOUNT"
-  | "MARKET_CLOSED";
+  | "MARKET_CLOSED"
+  | "INVALID_REQUEST"
+  | "REQUEST_REUSED";
 
 export class TradeError extends Error {
   readonly code: TradeErrorCode;
@@ -37,6 +39,11 @@ export type TradeInput = {
   orderType?: "market" | "limit" | "stop";
   /** Only the order matcher sets this (it fills queued orders at a known session price). */
   allowClosedMarket?: boolean;
+  /**
+   * Client-chosen id (8 to 64 letters, digits, `_` or `-`). Sending the same id again returns the
+   * first result and never trades twice; reusing it for a different order is refused.
+   */
+  requestId?: string;
 };
 
 export type TradeResult = {
@@ -52,6 +59,8 @@ export type TradeResult = {
   realizedPnlCents: number;
   cashAfterCents: number;
   priceSource: Quote["source"];
+  /** True when this is the stored result of an earlier request with the same `requestId`. */
+  replayed?: boolean;
 };
 
 type QuoteFn = (symbol: string) => Promise<Quote>;
@@ -60,6 +69,19 @@ type PositionItem = { quantity: number; costBasisCents: number; costNative: numb
 const QTY_SCALE = 1e8;
 const EPS = 1e-9;
 export const roundQty = (q: number) => Math.round(q * QTY_SCALE) / QTY_SCALE;
+
+const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const IDEMPOTENCY_TTL_SECONDS = 86_400;
+
+type StoredRequest = { requestKey: string; fingerprint: string; result: TradeResult };
+
+/** The stored result of an earlier request with this key, or null when the key is new. */
+async function findReplay(db: Db, requestKey: string, fingerprint: string): Promise<TradeResult | null> {
+  const hit = await getItem<StoredRequest>(db, "idempotency", { requestKey }, true);
+  if (!hit) return null;
+  if (hit.fingerprint !== fingerprint) throw new TradeError("REQUEST_REUSED", "This request ID was already used for a different order.");
+  return { ...hit.result, replayed: true };
+}
 
 export function validateQuantity(quantity: number, fractional: boolean): string | null {
   if (!Number.isFinite(quantity) || quantity <= 0) return "Quantity must be greater than zero.";
@@ -78,6 +100,17 @@ export function validateQuantity(quantity: number, fractional: boolean): string 
 export async function executeTrade(db: Db, input: TradeInput, quoteFn: QuoteFn = getQuote, fxFn: FxFn = getFxRate): Promise<TradeResult> {
   const symbol = normalizeSymbol(input.symbol);
   if (!symbol) throw new TradeError("INVALID_SYMBOL", "Enter a valid symbol.");
+
+  // A repeated request must not trade again, so look for its stored result before any network call.
+  if (input.requestId !== undefined && !REQUEST_ID.test(input.requestId)) {
+    throw new TradeError("INVALID_REQUEST", "The request ID must be 8 to 64 letters, digits, underscores or hyphens.");
+  }
+  const requestKey = input.requestId === undefined ? null : `${input.userId}#${input.requestId}`;
+  const fingerprint = `${symbol}|${input.side}|${roundQty(input.quantity)}|${input.orderType ?? "market"}`;
+  if (requestKey) {
+    const replay = await findReplay(db, requestKey, fingerprint);
+    if (replay) return replay;
+  }
 
   // Network calls happen before the transaction so a slow upstream never holds a lock.
   let quote: Awaited<ReturnType<QuoteFn>>;
@@ -110,6 +143,11 @@ export async function executeTrade(db: Db, input: TradeInput, quoteFn: QuoteFn =
   // A concurrent trade on the same account bumps the version, so this attempt re-runs on fresh data.
   try {
     return await withRetry(async () => {
+      // An identical request may have committed since the last attempt; if so, return its result.
+      if (requestKey) {
+        const replay = await findReplay(db, requestKey, fingerprint);
+        if (replay) return replay;
+      }
       const acct = await getUserItem(db, input.userId);
       if (!acct || acct.cashCents === undefined) throw new TradeError("NO_ACCOUNT", "Account not found.");
       if ((acct.currency ?? "USD") !== accountCurrency) throw new TradeError("STALE_ACCOUNT", "Your account currency just changed. Please retry.");
@@ -205,9 +243,8 @@ export async function executeTrade(db: Db, input: TradeInput, quoteFn: QuoteFn =
           detail: { symbol, quantity: qty, price, currency: quote.currency, fxRate: fx.rate, totalCents, realizedPnlCents, orderType: input.orderType ?? "market" },
         }),
       );
-      await transact(db, writes);
 
-      return {
+      const result: TradeResult = {
         id: tradeId,
         symbol,
         side: input.side,
@@ -221,6 +258,20 @@ export async function executeTrade(db: Db, input: TradeInput, quoteFn: QuoteFn =
         cashAfterCents: newCash,
         priceSource: quote.source,
       };
+      // Written in the same transaction as the trade: if another request with this id got there
+      // first, the whole transaction is refused, nothing is traded, and the retry returns its result.
+      if (requestKey) {
+        writes.push(
+          putTx(
+            db,
+            "idempotency",
+            { requestKey, fingerprint, result, createdAt: now, expiresAt: Math.floor(Date.now() / 1000) + IDEMPOTENCY_TTL_SECONDS },
+            "attribute_not_exists(requestKey)",
+          ),
+        );
+      }
+      await transact(db, writes);
+      return result;
     });
   } catch (e) {
     if (e instanceof ConflictError) throw new TradeError("STALE_ACCOUNT", e.message);
