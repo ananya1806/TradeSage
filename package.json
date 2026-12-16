@@ -14,7 +14,8 @@
     "test": "vitest run",
     "db:seed": "tsx scripts/seed.ts",
     "db:tables": "tsx scripts/create-tables.ts",
-    "load:test": "tsx scripts/load-test.ts"
+    "load:test": "tsx scripts/load-test.ts",
+    "security:check": "tsx scripts/security-check.ts"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "3.1190.0",

@@ -124,6 +124,9 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - Not changed: open orders still match only when someone is browsing or at the daily sweep, as before.
 - Not yet run on AWS.
 
+## Final testing (B5)
+See `aws-migration/05-b5-testing-and-rollback.md`. Audit defects 1 to 4 are fixed and tested; 5 was fixed in B3; 6 goes away with Cognito. Announced behaviour changes: trades are refused (not filled) when the price is simulated or older than 90 s or a cross-currency trade has only an approximate rate; orders return to `open` after a data outage; orders fill atomically with their trade. `npm run security:check` runs the security checks against the deployed site. The parity checklist has no ticks yet because it needs both live sites; the document maps each area to the CI tests and lists what needs a click-through. Not yet run on AWS.
+
 ## Open items before handover
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
 - **SES:** verify a sender address in the SES console and submit the production-access request (needs a person, takes AWS about a day). Cognito uses its built-in sender, about 50 emails a day, until then.

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getDb } from "@/db";
+import { requireAdmin } from "@/lib/auth";
 import { adminCounts, listUsers, recentActivity } from "@/lib/store";
 import { getSignupGrantCents } from "@/lib/wallet";
 import { getPredictionStats } from "@/lib/predictions";
@@ -12,6 +13,7 @@ import { PageHeader, Stat } from "@/components/ui";
 export const metadata = { title: "Admin" };
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  await requireAdmin(); // the layout also checks, but a page must not rely on its layout alone
   const q = ((await searchParams).q ?? "").trim().slice(0, 80);
   const db = await getDb();
   const dayAgo = new Date(Date.now() - 86_400_000);
