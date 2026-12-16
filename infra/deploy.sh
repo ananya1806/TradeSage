@@ -31,7 +31,10 @@ mkdir -p "$FN/.next"; cp -R .next/static "$FN/.next/static"
 rm -rf "$FN"/node_modules/@img/sharp-darwin* "$FN"/node_modules/@img/sharp-libvips-darwin* "$FN/.data"
 cp infra/run.sh "$FN/run.sh"; chmod +x "$FN/run.sh"
 
-# The trade function is one bundled file. The AWS SDK is provided by the Lambda runtime.
+# The trade and jobs functions are single bundled files. Trade uses the AWS SDK from the Lambda runtime; jobs carries its own.
+mkdir -p "$BUILD/jobs"
+npx esbuild src/jobs/index.ts --bundle --platform=node --target=node22 --format=cjs --minify --sourcemap \
+  --outfile="$BUILD/jobs/index.js"
 mkdir -p "$BUILD/trade"
 npx esbuild src/trade/index.ts --bundle --platform=node --target=node22 --format=cjs --minify --sourcemap \
   --external:'@aws-sdk/*' --outfile="$BUILD/trade/index.js"
@@ -57,7 +60,7 @@ cd "$BUILD"
 sam deploy --region "$AWS_REGION" --template-file template.yaml --stack-name "$STACK" --s3-bucket "$ARTIFACTS" \
   --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset \
   --tags project=tradesage stage="$STAGE" \
-  --parameter-overrides "StageName=$STAGE" "AuthSecret=$AUTH_SECRET" "UserPoolId=$POOL_ID" "UserPoolClientId=$CLIENT_ID" ${ALERT_EMAIL:+"AlertEmail=$ALERT_EMAIL"}
+  --parameter-overrides "StageName=$STAGE" "AuthSecret=$AUTH_SECRET" "UserPoolId=$POOL_ID" "UserPoolClientId=$CLIENT_ID" ${ALERT_EMAIL:+"AlertEmail=$ALERT_EMAIL"} ${BEDROCK_MODEL_ID:+"BedrockModelId=$BEDROCK_MODEL_ID"} ${ALERT_FROM_EMAIL:+"AlertFromEmail=$ALERT_FROM_EMAIL"}
 
 out() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
 BUCKET="$(out StaticBucketName)"

@@ -1,5 +1,5 @@
 import { FORMULA_FUNCTIONS, FORMULA_VARIABLES, runFormula, validateFormula } from "./formula";
-import { groqJson } from "./ai";
+import { llmConfigured, llmJson } from "./llm";
 import type { Bars } from "./indicatorRegistry";
 
 export type IndicatorDraft = {
@@ -72,8 +72,8 @@ const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => ty
 export async function draftIndicator(description: string): Promise<IndicatorDraft | { error: string }> {
   let prompt = `User request:\n"""${description.slice(0, 1200)}"""\n\n${FORMAT}`;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await groqJson<Raw>(`${SPEC}\nYou help traders in an educational simulator. Never promise profits.`, prompt, { maxTokens: 1800, temperature: 0.1 });
-    if (!r) return { error: process.env.GROQ_API_KEY ? "The AI service is busy. Try again in a moment." : "AI drafting needs GROQ_API_KEY on the server." };
+    const r = await llmJson<Raw>(`${SPEC}\nYou help traders in an educational simulator. Never promise profits.`, prompt, { maxTokens: 1800, temperature: 0.1 });
+    if (!r) return { error: llmConfigured() ? "The AI service is busy. Try again in a moment." : "AI drafting is not switched on for this server yet." };
     const formula = str(r.data.formula, 2000).replace(/\r/g, "");
     const err = formula ? checkDraftFormula(formula) : "Empty formula.";
     if (!err) {

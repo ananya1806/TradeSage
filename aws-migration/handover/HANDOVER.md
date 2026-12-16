@@ -12,7 +12,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 | AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront, WAF rate rule of 2000 requests per IP per 5 minutes; about $7/month while it exists; 14 DynamoDB tables, pay per request), plus artifacts bucket `tradesage-artifacts-<account>` |
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
-| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). The shared quote cache is built (`quote-cache` table, 90 second window, CloudWatch metrics). The trade Lambda is built but not yet deployed. Bedrock and EventBridge are not built |
+| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). The shared quote cache is built (`quote-cache` table, 90 second window, CloudWatch metrics). The trade Lambda, Bedrock AI, the scheduled jobs and alert emails are built but not yet deployed |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
@@ -113,6 +113,16 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - Uses BTC-USD because the market is open around the clock. Test users are deleted afterwards unless `--keep`.
 - Run it only after the Lambda concurrency limit has been raised (10 is too low and will show as 429s). Not yet run on AWS: record the first result here.
 - The checking logic (`src/trade/loadtest.ts`) has its own tests.
+
+## AI on Bedrock, scheduled jobs and alert emails (B4)
+- **AI:** `src/lib/llm.ts` is the only place that calls a model: Amazon Bedrock, Converse API, authorised by the web function's IAM role (no key). Analysis, coach summary, chat, indicator drafting and the horizon narrative all go through it and keep their rule-based fallback. Groq is gone (`GROQ_*` settings are no longer read). Any failure (no model set, access not enabled, throttled, timeout, reply that is not JSON) returns to the fallback and shows up as `AiFailure`, `AiEmpty` or `AiBadJson` metrics.
+- **Switching it on:** AI stays off (rule-based text) until a model is set. Enable a model in the Bedrock console (us-east-1), then set the GitHub repository variable `BEDROCK_MODEL_ID` (model id or inference profile) and deploy. The deploy takes it from `BEDROCK_MODEL_ID` in the environment, and CI passes `vars.BEDROCK_MODEL_ID`; a deploy without it resets the setting to empty.
+- **Wording changes:** the model is different from before, so AI wording differs. Output shape, daily per-user quotas and the fallback are unchanged. Compare a few answers by eye during B5.
+- **Jobs:** `src/jobs/` is a function (`tradesage-<stage>-jobs`) started by EventBridge. `sweep` runs weekdays 21:30 UTC (the old Vercel cron: fills crossed orders, resolves predictions). `alerts` runs every 5 minutes: it reads which symbols have active alerts, gets prices through the shared quote cache, fires the alerts, and emails each owner once. Alert emails no longer depend on someone having the site open. An alarm fires on 3 or more job errors in 15 minutes.
+- **Alert email:** sent through SES from `ALERT_FROM_EMAIL` (repository variable of the same name). Empty means no emails and in-app alerts only. Needs the sender verified in SES; while SES is in sandbox it can only send to verified addresses, so request production access. A failed email never undoes the alert (`AlertEmailFailed` metric).
+- The old `/api/cron/sweep` route and `vercel.json` are left in place for the Oracle host; on AWS the route answers 401 because `CRON_SECRET` is not set.
+- Not changed: open orders still match only when someone is browsing or at the daily sweep, as before.
+- Not yet run on AWS.
 
 ## Open items before handover
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.

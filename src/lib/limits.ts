@@ -5,7 +5,7 @@ export const LIMITS = {
   maxActiveAlerts: 200,
   maxWatchlist: 300,
   maxCustomIndicators: 50,
-  /** Protects the free Groq quota. */
+  /** Daily per-user caps on model calls, which keep Bedrock cost bounded. */
   aiPredictionsPerDay: 40,
   aiDraftsPerDay: 30,
   aiAnalysesPerDay: 30,

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { countActionsToday, logActivity } from "@/lib/activity";
-import { groqChat } from "@/lib/ai";
+import { llmChat } from "@/lib/ai";
+import { llmConfigured } from "@/lib/llm";
 import { getCurrentUser } from "@/lib/auth";
 import { buildChatContext } from "@/lib/chatContext";
 import { DISCLAIMER, SYSTEM_PROMPT } from "@/lib/chatPrompt";
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
   const ctx = await buildChatContext(db, user.id, message, page);
   const system = `${SYSTEM_PROMPT}\n\nCONTEXT (data only)\n${ctx.text}`;
   const turns = [...history.slice(-8), { role: "user" as const, content: message }];
-  const ai = await groqChat(system, turns);
+  const ai = await llmChat(system, turns);
   await logActivity(db, { userId: user.id, actorId: user.id, action: "ai.chat", detail: { symbols: ctx.symbols, ai: !!ai } });
 
   if (ai) return NextResponse.json({ reply: ai.includes("not a financial advisor") ? ai : `${ai}\n\n${DISCLAIMER}` });
@@ -47,6 +48,6 @@ export async function POST(req: Request) {
   // No AI available: still answer with the data we hold.
   const snapshot = ctx.text.split("# Market snapshot")[1]?.trim();
   const brief = [...ctx.symbols.map((s) => ctx.brief.get(s)), snapshot ? `Market snapshot ${snapshot}` : null].filter(Boolean).join("\n\n");
-  const note = process.env.GROQ_API_KEY ? "The AI service is busy right now, so here is the raw data instead." : "The AI assistant is not configured on this server yet, so here is the raw data instead.";
+  const note = llmConfigured() ? "The AI service is busy right now, so here is the raw data instead." : "The AI assistant is not configured on this server yet, so here is the raw data instead.";
   return NextResponse.json({ reply: `${note}\n\n${brief || "Ask about a specific stock or your portfolio and I will pull the numbers."}\n\n${DISCLAIMER}` });
 }

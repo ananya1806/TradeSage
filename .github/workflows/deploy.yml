@@ -42,4 +42,6 @@ jobs:
         run: bash infra/deploy.sh dev
         env:
           ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+          BEDROCK_MODEL_ID: ${{ vars.BEDROCK_MODEL_ID }}
+          ALERT_FROM_EMAIL: ${{ vars.ALERT_FROM_EMAIL }}
           DYNAMODB_ENDPOINT: http://localhost:8000

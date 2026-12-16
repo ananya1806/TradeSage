@@ -34,3 +34,5 @@ jobs:
           AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
       - name: Bundle the trade function
         run: npx esbuild src/trade/index.ts --bundle --platform=node --target=node22 --format=cjs --minify --external:'@aws-sdk/*' --outfile=/tmp/trade/index.js
+      - name: Bundle the scheduled jobs
+        run: npx esbuild src/jobs/index.ts --bundle --platform=node --target=node22 --format=cjs --minify --outfile=/tmp/jobs/index.js
