@@ -12,7 +12,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 | AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront, WAF rate rule of 2000 requests per IP per 5 minutes; about $7/month while it exists; 14 DynamoDB tables, pay per request), plus artifacts bucket `tradesage-artifacts-<account>` |
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
-| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). Bedrock, EventBridge, QuoteCache and the trade Lambda are not built |
+| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). The shared quote cache is built (`quote-cache` table, 90 second window, CloudWatch metrics). Bedrock, EventBridge and the trade Lambda are not built |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
@@ -20,7 +20,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 - On the dev URL: landing, login and sign-up pages, quotes, candles and search work; protected pages redirect; static files load from S3 and direct S3 access is denied.
 - WAF blocks an IP after a 2600-request burst (403). API throttling returns 429 under bursts.
 - A push to `main` runs CI and then deploys to `dev` from GitHub using OIDC; a real Cognito token was verified by `src/lib/cognito.ts`.
-- Type check, 140 tests and build pass. The data tests run against DynamoDB Local, including 20 parallel buys and 10 parallel sells with no overspend or oversell, and 12 parallel identical requests that trade exactly once.
+- Type check, 155 tests and build pass. The data tests run against DynamoDB Local, including 20 parallel buys and 10 parallel sells with no overspend or oversell, and 12 parallel identical requests that trade exactly once.
 - Against the real dev tables (15 Dec 2026): register, login, wrong-password refusal, a live BTC-USD buy, two parallel buys reconciling exactly, full sell, portfolio summary, account reset and user deletion all worked; the test user was deleted.
 - `/api/health` reads DynamoDB through the Lambda role and returns ok.
 - Cognito sign-in against the real pool (15 Dec 2026): first sign-in opened the wallet with $100,000 once, wrong and old passwords were refused, password change, disable and re-enable worked, a tampered ID token was rejected, and the deleted user could no longer sign in. The test user was created without sending email and then deleted.
@@ -81,13 +81,19 @@ Start DynamoDB Local (`java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoD
 ## Running AWS resources (us-east-1)
 | Stack / item | What it holds | Delete with |
 |---|---|---|
-| `tradesage-dev` | Lambda, API Gateway, S3 static bucket, CloudFront, WAF rate rule (about $7/month), 14 DynamoDB tables `tradesage-dev-*`, log group, SNS topic, 4 alarms, dashboard `tradesage-dev` | `infra/teardown.sh dev` (deletes the data too) |
+| `tradesage-dev` | Lambda, API Gateway, S3 static bucket, CloudFront, WAF rate rule (about $7/month), 14 DynamoDB tables `tradesage-dev-*` (16 after the next deploy, which adds `idempotency` and `quote-cache`), log group, SNS topic, 4 alarms, dashboard `tradesage-dev` | `infra/teardown.sh dev` (deletes the data too) |
 | `tradesage-ci` | GitHub OIDC provider and role `tradesage-github-deploy` (no stored keys) | `aws cloudformation delete-stack --stack-name tradesage-ci` |
 | `tradesage-auth-dev` | Cognito user pool `tradesage-dev`, app client, `admin` group. Pool is retained if the stack is deleted | delete the stack, then the pool by hand |
 | `tradesage-artifacts-<account>` | Deployment packages | empty and delete the bucket |
 | SSM `/tradesage/dev/auth-secret` | Session-signing secret used by the deploy | `aws ssm delete-parameter` |
 
 GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at the role. Pushing to `main` runs CI, and when CI passes `.github/workflows/deploy.yml` deploys to `dev`.
+
+## Shared quote cache and metrics (B3)
+- `getQuote` looks in instance memory (4 s), then the `quote-cache` table shared by every Lambda instance, then the price feed. A real quote up to 90 seconds old is reused; each live fetch is written back. Simulated and stale fallback prices are never shared. Any error or anything slower than 800 ms counts as a miss, so the cache cannot block a quote.
+- It switches on when `TABLE_PREFIX` is set. Settings: `QUOTE_CACHE=off` disables it, `QUOTE_CACHE_MAX_AGE_SECONDS` changes the window (default 90, from the architecture document).
+- Metrics are written as CloudWatch Embedded Metric Format lines, only on Lambda (or with `EMF_METRICS=on`), namespace `TradeSage`: `QuoteLocalHit`, `QuoteSharedHit`, `QuoteSharedMiss`, `QuoteSharedError`, `QuoteUpstreamFetch`. The feed-call reduction is `1 - QuoteUpstreamFetch / (QuoteLocalHit + QuoteSharedHit + QuoteSharedMiss)`. Nothing on the dashboard shows them yet.
+- Announced change: displayed and traded prices can now be up to 90 seconds old, where before they were at most about 4 seconds old.
 
 ## Open items before handover
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
@@ -119,6 +125,7 @@ In the repository this file lives in `aws-migration/handover/`. Details: `../01-
 - Deadline.
 - Names of the two people (A built phase 1, B1 and B2; B does B3 to B5).
 - Final approval of decisions D1 to D7 in the architecture document.
+- Should a trade use a fresher price than the 90 second window (for example 10 seconds) while pages keep 90? Set by `QUOTE_CACHE_MAX_AGE_SECONDS` today for both.
 
 ## Handing over (do this each time)
 - [ ] Commit and push finished work; note any unfinished branch.
