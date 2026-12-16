@@ -12,7 +12,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 | AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront, WAF rate rule of 2000 requests per IP per 5 minutes; about $7/month while it exists; 14 DynamoDB tables, pay per request), plus artifacts bucket `tradesage-artifacts-<account>` |
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
-| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Bedrock, EventBridge, QuoteCache and idempotency are not built |
+| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). Bedrock, EventBridge, QuoteCache and the trade Lambda are not built |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
@@ -20,7 +20,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 - On the dev URL: landing, login and sign-up pages, quotes, candles and search work; protected pages redirect; static files load from S3 and direct S3 access is denied.
 - WAF blocks an IP after a 2600-request burst (403). API throttling returns 429 under bursts.
 - A push to `main` runs CI and then deploys to `dev` from GitHub using OIDC; a real Cognito token was verified by `src/lib/cognito.ts`.
-- Type check, 125 tests and build pass. The data tests run against DynamoDB Local, including 20 parallel buys and 10 parallel sells with no overspend or oversell.
+- Type check, 140 tests and build pass. The data tests run against DynamoDB Local, including 20 parallel buys and 10 parallel sells with no overspend or oversell, and 12 parallel identical requests that trade exactly once.
 - Against the real dev tables (15 Dec 2026): register, login, wrong-password refusal, a live BTC-USD buy, two parallel buys reconciling exactly, full sell, portfolio summary, account reset and user deletion all worked; the test user was deleted.
 - `/api/health` reads DynamoDB through the Lambda role and returns ok.
 - Cognito sign-in against the real pool (15 Dec 2026): first sign-in opened the wallet with $100,000 once, wrong and old passwords were refused, password change, disable and re-enable worked, a tampered ID token was rejected, and the deleted user could no longer sign in. The test user was created without sending email and then deleted.
