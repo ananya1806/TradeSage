@@ -127,6 +127,11 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 ## Final testing (B5)
 See `aws-migration/05-b5-testing-and-rollback.md`. Audit defects 1 to 4 are fixed and tested; 5 was fixed in B3; 6 goes away with Cognito. Announced behaviour changes: trades are refused (not filled) when the price is simulated or older than 90 s or a cross-currency trade has only an approximate rate; orders return to `open` after a data outage; orders fill atomically with their trade. `npm run security:check` runs the security checks against the deployed site. The parity checklist has no ticks yet because it needs both live sites; the document maps each area to the CI tests and lists what needs a click-through. Not yet run on AWS.
 
+## Permissions for a developer in the shared account
+`infra/developer-policy.json` is a customer-managed policy for a person who deploys by hand: read access, the same deploy rights as the GitHub role (CloudFormation on `tradesage-*` stacks, Lambda, API Gateway, CloudFront, WAF, Cognito, DynamoDB, EventBridge rules named `tradesage-*`, roles named `tradesage-*`, the signing secret under `/tradesage/`), SES identity setup, Bedrock model access and quota requests. Attach it to an IAM user with MFA; not root, and no shared keys.
+- The GitHub deploy role (`infra/ci.yaml`) gained EventBridge rule permissions for the new scheduled jobs. That one-time stack must be updated by an admin before the next deploy, or the stack update fails when it creates the schedules.
+- `infra/deploy.sh` applies changes without asking (`--no-confirm-changeset`). To read the change set first, run `sam deploy` with `--confirm-changeset` or create and inspect a change set in the CloudFormation console.
+
 ## Open items before handover
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.
 - **SES:** verify a sender address in the SES console and submit the production-access request (needs a person, takes AWS about a day). Cognito uses its built-in sender, about 50 emails a day, until then.
