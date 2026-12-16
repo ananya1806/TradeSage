@@ -30,6 +30,11 @@ mkdir -p "$FN/.next"; cp -R .next/static "$FN/.next/static"
 [ -d public ] && cp -R public "$FN/public"
 rm -rf "$FN"/node_modules/@img/sharp-darwin* "$FN"/node_modules/@img/sharp-libvips-darwin* "$FN/.data"
 cp infra/run.sh "$FN/run.sh"; chmod +x "$FN/run.sh"
+
+# The trade function is one bundled file. The AWS SDK is provided by the Lambda runtime.
+mkdir -p "$BUILD/trade"
+npx esbuild src/trade/index.ts --bundle --platform=node --target=node22 --format=cjs --minify --sourcemap \
+  --external:'@aws-sdk/*' --outfile="$BUILD/trade/index.js"
 cp infra/template.yaml "$BUILD/template.yaml"
 
 aws s3api head-bucket --bucket "$ARTIFACTS" 2>/dev/null || aws s3api create-bucket --bucket "$ARTIFACTS" >/dev/null

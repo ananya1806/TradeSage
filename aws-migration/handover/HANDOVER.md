@@ -12,7 +12,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 | AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront, WAF rate rule of 2000 requests per IP per 5 minutes; about $7/month while it exists; 14 DynamoDB tables, pay per request), plus artifacts bucket `tradesage-artifacts-<account>` |
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
-| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). The shared quote cache is built (`quote-cache` table, 90 second window, CloudWatch metrics). Bedrock, EventBridge and the trade Lambda are not built |
+| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). The shared quote cache is built (`quote-cache` table, 90 second window, CloudWatch metrics). The trade Lambda is built but not yet deployed. Bedrock and EventBridge are not built |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
@@ -98,6 +98,14 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 ## Order form request id (B3)
 - The order ticket sends a `requestId` (a fresh UUID per intended order, replaced after each successful order). A double click or a retry resends the same id, so the order is placed once and the repeat shows "already placed".
 - Covers market orders that fill immediately. Limit, stop and after-market orders are not covered yet; they are stored as working orders and a repeat would create a second one.
+
+## Trade function (B3)
+- `src/trade/` is a separate Lambda (`tradesage-<stage>-trade`, 512 MB, 25 s) bundled with esbuild by `infra/deploy.sh`. It has its own log group, three alarms (errors, throttles, p95 over 3 s) and dashboard panels.
+- Two ways in. (1) `POST /v1/trade` on the same API Gateway, behind a Cognito authorizer (send the ID token in `Authorization`); the user is the token's `sub` and the body's user is ignored. (2) A direct invoke from the web function, which passes the user id it read from the signed session cookie. Only the web function's role may invoke it. The browser never holds a Cognito token.
+- Body: `{ "symbol": "AAPL", "side": "buy", "quantity": 2, "requestId": "<8 to 64 letters, digits, _ or ->" }`. Statuses: 200 filled (also for a repeated `requestId`, which returns the first result), 400 bad request, 401 no verified user, 403 disabled, 404 no account or symbol, 409 `requestId` reused for a different order or account changed during the trade, 422 refused (funds, shares, closed market, limits).
+- The web app calls it through `src/lib/tradeClient.ts` when `TRADE_FUNCTION_NAME` is set; without it (local, tests) the same code runs in-process.
+- Metrics: `TradeFilled`, `TradeReplayed`, `TradeRejected` (by code), `TradeFailed`, `TradeLatencyMs`.
+- Not yet run on AWS. The stack adds a function, an authorizer and alarms, so the first deploy needs a look at the change set.
 
 ## Open items before handover
 - **Alarm email:** deploy once with `ALERT_EMAIL=you@example.com` (or set the repository variable `ALERT_EMAIL`), then click the confirmation link SNS sends. Until then alarms have no recipient. Test it with `aws cloudwatch set-alarm-state --alarm-name tradesage-dev-lambda-errors --state-value ALARM --state-reason test`.

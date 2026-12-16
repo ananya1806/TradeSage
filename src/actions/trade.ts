@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
-import { executeTrade, TradeError } from "@/lib/trading";
+import { TradeError } from "@/lib/trading";
+import { placeTrade } from "@/lib/tradeClient";
 import { OrderError, cancelOrder, placeBracket, placeOrder } from "@/lib/orders";
 import { formatMoney, formatPrice, formatQty } from "@/lib/money";
 import { getQuote, normalizeSymbol } from "@/lib/market";
@@ -59,7 +60,7 @@ export async function placeOrderAction(_: FormState, formData: FormData): Promis
         ok: `Market closed: ${side} ${formatQty(quantity)} ${symbol} is queued and will fill at the next open (after-market order).${stopLoss || takeProfit ? " Add stop-loss / take-profit once it fills." : ""}`,
       };
     }
-    const r = await executeTrade(db, { userId: user.id, symbol, side, quantity, requestId });
+    const r = await placeTrade(db, { userId: user.id, symbol, side, quantity, requestId });
     let extra = r.replayed ? " This order was already placed, so nothing was repeated." : "";
     if (!r.replayed && side === "buy" && (stopLoss || takeProfit)) {
       try {
