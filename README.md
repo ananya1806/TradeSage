@@ -4,12 +4,21 @@ A virtual stock trading simulator built as serverless, event-driven microservice
 
 **Live site:** https://d1hvt0m8xjlhkr.cloudfront.net
 
-## What is new
+## Highlights: what makes TradeSage different
 
-- **Exactly-once trading.** Every order carries a request id, and each trade is one conditional DynamoDB transaction, so a double click or retry can never trade twice and no account can overspend. Proven with 600 duplicate requests on the live system.
-- **A personal AI coach.** Amazon Bedrock answers from the user's own trades and positions, with a rule-based fallback when the model is unavailable.
-- **Market time-travel.** Trade real crises (COVID 2020, 2008, the dot-com bust, 2022 and more) one day at a time and get scored.
-- **A risk-adjusted leaderboard.** Ranked by Sharpe ratio, not raw profit.
+> **Exactly-once trading.** Every order carries a request id, and each trade is one conditional DynamoDB transaction. A double click or retry can never trade twice, and no account can overspend: proven with 600 duplicate requests on the live system, 0 overspend.
+
+> **A personal AI coach and analyst.** Amazon Bedrock (Nova Pro) answers from the user's own trades and positions, explains any symbol with statistics, scenarios and news, and falls back to rule-based text if the model is unavailable.
+
+> **Market time-travel.** Trade real crises day by day (COVID 2020, the 2008 financial crisis, the dot-com bust, the 2021 rally, the 2022 bear market, India 2020) and get scored against the index.
+
+> **A risk-adjusted leaderboard.** Ranked by Sharpe ratio, not raw profit, so a lucky all-in bet does not win.
+
+> **Alerts that work while you are away.** EventBridge checks price alerts every 5 minutes and SES emails them, even when nobody has the site open.
+
+> **One account, every market.** 13 markets (stocks, ETFs, crypto, forex, commodities) in 12 account currencies with live exchange rates and live price streaming.
+
+> **Write your own indicators.** A small, safe scripting language to build indicators and backtest strategies against years of history.
 
 ## Architecture
 
