@@ -112,6 +112,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-users"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: id, AttributeType: S }
       KeySchema:
@@ -126,6 +127,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-emails"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: email, AttributeType: S }
       KeySchema:
@@ -140,6 +142,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-positions"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: symbol, AttributeType: S }
@@ -156,6 +159,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-trades"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: sk, AttributeType: S }
@@ -172,6 +176,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-ledger"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: sk, AttributeType: S }
@@ -188,6 +193,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-orders"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: id, AttributeType: S }
@@ -210,6 +216,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-alerts"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: id, AttributeType: S }
@@ -232,6 +239,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-watchlist"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: symbol, AttributeType: S }
@@ -248,6 +256,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-indicators"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: id, AttributeType: S }
@@ -264,6 +273,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-predictions"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: id, AttributeType: S }
@@ -286,6 +296,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-scenarios"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: userId, AttributeType: S }
         - { AttributeName: id, AttributeType: S }
@@ -308,6 +319,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-activity"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: owner, AttributeType: S }
         - { AttributeName: sk, AttributeType: S }
@@ -329,6 +341,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-settings"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: key, AttributeType: S }
       KeySchema:
@@ -343,6 +356,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-login-attempts"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: key, AttributeType: S }
         - { AttributeName: sk, AttributeType: S }
@@ -360,6 +374,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-idempotency"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: requestKey, AttributeType: S }
       KeySchema:
@@ -375,6 +390,7 @@ Resources:
       TableName: !Sub "tradesage-${StageName}-quote-cache"
       BillingMode: PAY_PER_REQUEST
       SSESpecification: { SSEEnabled: true }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
       AttributeDefinitions:
         - { AttributeName: symbol, AttributeType: S }
       KeySchema:
