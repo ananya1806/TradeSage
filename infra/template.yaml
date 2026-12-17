@@ -570,6 +570,10 @@ Resources:
               Effect: Allow
               Action: lambda:InvokeFunction
               Resource: !GetAtt Trade.Arn
+            - Sid: AlertEmails
+              Effect: Allow
+              Action: ses:SendEmail
+              Resource: !Sub "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/*"
             - Sid: AiText
               Effect: Allow
               Action: bedrock:InvokeModel
@@ -594,6 +598,7 @@ Resources:
           TABLE_PREFIX: !Sub "tradesage-${StageName}"
           TRADE_FUNCTION_NAME: !Ref Trade
           BEDROCK_MODEL_ID: !Ref BedrockModelId
+          ALERT_FROM_EMAIL: !Ref AlertFromEmail
           COGNITO_USER_POOL_ID: !Ref UserPoolId
           COGNITO_CLIENT_ID: !Ref UserPoolClientId
           AUTH_SECRET: !Ref AuthSecret
