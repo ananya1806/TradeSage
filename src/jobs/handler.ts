@@ -34,7 +34,7 @@ export async function runJob(db: Db, job: string, deps: JobDeps = {}): Promise<R
   } else {
     throw new Error(`Unknown job: ${job}`);
   }
-  emitMetric("JobDurationMs", Date.now() - started, { job });
+  emitMetric("JobDurationMs", Date.now() - started, { job }, "Milliseconds");
   console.log(JSON.stringify({ job, ...result }));
   return result;
 }

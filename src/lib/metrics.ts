@@ -7,14 +7,17 @@ const NAMESPACE = "TradeSage";
 
 const enabled = () => !!process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.EMF_METRICS === "on";
 
-export function emitMetric(name: string, value = 1, dimensions: Record<string, string> = {}): void {
+/** CloudWatch units used by this app: counts by default, milliseconds for timings. */
+export type MetricUnit = "Count" | "Milliseconds";
+
+export function emitMetric(name: string, value = 1, dimensions: Record<string, string> = {}, unit: MetricUnit = "Count"): void {
   if (!enabled()) return;
   try {
     console.log(
       JSON.stringify({
         _aws: {
           Timestamp: Date.now(),
-          CloudWatchMetrics: [{ Namespace: NAMESPACE, Dimensions: [Object.keys(dimensions)], Metrics: [{ Name: name, Unit: "Count" }] }],
+          CloudWatchMetrics: [{ Namespace: NAMESPACE, Dimensions: [Object.keys(dimensions)], Metrics: [{ Name: name, Unit: unit }] }],
         },
         ...dimensions,
         [name]: value,
