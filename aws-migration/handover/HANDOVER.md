@@ -12,7 +12,7 @@ Read this first if you are picking up the project. Last updated 15 Dec 2026. Pha
 | AWS | Region `us-east-1`. **Stack `tradesage-dev` is running** (Lambda, API Gateway, S3, CloudFront, WAF rate rule of 2000 requests per IP per 5 minutes; about $7/month while it exists; 14 DynamoDB tables, pay per request), plus artifacts bucket `tradesage-artifacts-<account>` |
 | Dev URL | https://d1hvt0m8xjlhkr.cloudfront.net (changes if the stack is recreated) |
 | Deployment target | AWS only. Vercel stays as the reference and fallback until parity is proven |
-| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). The shared quote cache is built (`quote-cache` table, 90 second window, CloudWatch metrics). The trade Lambda, Bedrock AI, the scheduled jobs and alert emails are built but not yet deployed |
+| Migration | Phase 1, B1 and B2 built and deployed. Data lives in DynamoDB; sign-up, email verification and passwords are in Cognito. Trade idempotency is built (optional `requestId` on `executeTrade`, `idempotency` table, one-day TTL). The shared quote cache is built (`quote-cache` table, 90 second window, CloudWatch metrics). The trade Lambda, Bedrock AI, the scheduled jobs and alert emails are built and deployed to dev (17 Dec 2026). AI and alert emails stay off until `BEDROCK_MODEL_ID` and `ALERT_FROM_EMAIL` are set |
 
 ## Proven so far
 - Yahoo data loads from Lambda: 354 of 354 requests succeeded in a short test.
@@ -81,7 +81,7 @@ Start DynamoDB Local (`java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoD
 ## Running AWS resources (us-east-1)
 | Stack / item | What it holds | Delete with |
 |---|---|---|
-| `tradesage-dev` | Lambda, API Gateway, S3 static bucket, CloudFront, WAF rate rule (about $7/month), 14 DynamoDB tables `tradesage-dev-*` (16 after the next deploy, which adds `idempotency` and `quote-cache`), log group, SNS topic, 4 alarms, dashboard `tradesage-dev` | `infra/teardown.sh dev` (deletes the data too) |
+| `tradesage-dev` | Lambda, API Gateway, S3 static bucket, CloudFront, WAF rate rule (about $7/month), 16 DynamoDB tables `tradesage-dev-*`, trade and jobs functions, two EventBridge schedules, log groups, SNS topic, 8 alarms, dashboard `tradesage-dev` | `infra/teardown.sh dev` (deletes the data too) |
 | `tradesage-ci` | GitHub OIDC provider and role `tradesage-github-deploy` (no stored keys) | `aws cloudformation delete-stack --stack-name tradesage-ci` |
 | `tradesage-auth-dev` | Cognito user pool `tradesage-dev`, app client, `admin` group. Pool is retained if the stack is deleted | delete the stack, then the pool by hand |
 | `tradesage-artifacts-<account>` | Deployment packages | empty and delete the bucket |
@@ -105,13 +105,13 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - Body: `{ "symbol": "AAPL", "side": "buy", "quantity": 2, "requestId": "<8 to 64 letters, digits, _ or ->" }`. Statuses: 200 filled (also for a repeated `requestId`, which returns the first result), 400 bad request, 401 no verified user, 403 disabled, 404 no account or symbol, 409 `requestId` reused for a different order or account changed during the trade, 422 refused (funds, shares, closed market, limits).
 - The web app calls it through `src/lib/tradeClient.ts` when `TRADE_FUNCTION_NAME` is set; without it (local, tests) the same code runs in-process.
 - Metrics: `TradeFilled`, `TradeReplayed`, `TradeRejected` (by code), `TradeFailed`, `TradeLatencyMs`.
-- Not yet run on AWS. The stack adds a function, an authorizer and alarms, so the first deploy needs a look at the change set.
+- Deployed to dev on 17 Dec 2026. The security check and load test below ran against it.
 
 ## Load test (B3)
 - `npm run load:test -- --url <TradeUrl output> [--users 20] [--fills 5] [--concurrency 50] [--symbol BTC-USD] [--qty 0.001] [--keep]` (script: `scripts/load-test.ts`). Set `TABLE_PREFIX=tradesage-dev`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` (outputs of the auth stack) and your own non-root AWS profile. It refuses to run unless `TABLE_PREFIX` contains `dev`.
 - It creates throwaway users in the real pool with cash for about `--fills` orders, sends each of them three times as many orders as they can afford, and sends every order twice with the same request id, all at `POST /v1/trade` with real ID tokens. Then it reads every account back from DynamoDB and checks: cash never below zero, cash equals the ledger total, stored trades equal what the API reported, ledger buys equal trades, shares held equal shares bought. It prints latency (p50, p95, p99, max), throughput, status codes, and exits 1 on any problem or any 429, 5xx or timeout.
 - Uses BTC-USD because the market is open around the clock. Test users are deleted afterwards unless `--keep`.
-- Run it only after the Lambda concurrency limit has been raised (10 is too low and will show as 429s). Not yet run on AWS: record the first result here.
+- Run it only after the Lambda concurrency limit has been raised (10 is too low and will show as 429s). First run on dev, 17 Dec 2026, 20 users, 600 requests: at `--concurrency 4` (40 requests per second) PASS, p50 87 ms, p95 175 ms, p99 258 ms, 100 trades filled, 0 errors, 0 overspend. At the default `--concurrency 50` (210 requests per second) there was also 0 overspend, but 239 requests got 429 from the API Gateway throttle (50 per second, burst 100), so keep the rate under that limit or raise `ApiRateLimit`.
 - The checking logic (`src/trade/loadtest.ts`) has its own tests.
 
 ## AI on Bedrock, scheduled jobs and alert emails (B4)
@@ -122,10 +122,10 @@ GitHub repository variable `AWS_DEPLOY_ROLE_ARN` points the deploy workflow at t
 - **Alert email:** sent through SES from `ALERT_FROM_EMAIL` (repository variable of the same name). Empty means no emails and in-app alerts only. Needs the sender verified in SES; while SES is in sandbox it can only send to verified addresses, so request production access. A failed email never undoes the alert (`AlertEmailFailed` metric).
 - The old `/api/cron/sweep` route and `vercel.json` are left in place for the Oracle host; on AWS the route answers 401 because `CRON_SECRET` is not set.
 - Not changed: open orders still match only when someone is browsing or at the daily sweep, as before.
-- Not yet run on AWS.
+- Deployed to dev on 17 Dec 2026. The alerts job runs every 5 minutes; a crossed test alert fired on its own after 189 s with nobody on the site. The email part is untested until `ALERT_FROM_EMAIL` is set.
 
 ## Final testing (B5)
-See `aws-migration/05-b5-testing-and-rollback.md`. Audit defects 1 to 4 are fixed and tested; 5 was fixed in B3; 6 goes away with Cognito. Announced behaviour changes: trades are refused (not filled) when the price is simulated or older than 90 s or a cross-currency trade has only an approximate rate; orders return to `open` after a data outage; orders fill atomically with their trade. `npm run security:check` runs the security checks against the deployed site. The parity checklist has no ticks yet because it needs both live sites; the document maps each area to the CI tests and lists what needs a click-through. Not yet run on AWS.
+See `aws-migration/05-b5-testing-and-rollback.md`. Audit defects 1 to 4 are fixed and tested; 5 was fixed in B3; 6 goes away with Cognito. Announced behaviour changes: trades are refused (not filled) when the price is simulated or older than 90 s or a cross-currency trade has only an approximate rate; orders return to `open` after a data outage; orders fill atomically with their trade. `npm run security:check` runs the security checks against the deployed site. The parity checklist has no ticks yet because it needs both live sites; the document maps each area to the CI tests and lists what needs a click-through. Security check, load test, alert job and code rollback have been run on dev; results are in that document.
 
 ## Permissions for a developer in the shared account
 `infra/developer-policy.json` is a customer-managed policy for a person who deploys by hand: read access, the same deploy rights as the GitHub role (CloudFormation on `tradesage-*` stacks, Lambda, API Gateway, CloudFront, WAF, Cognito, DynamoDB, EventBridge rules named `tradesage-*`, roles named `tradesage-*`, the signing secret under `/tradesage/`), SES identity setup, Bedrock model access and quota requests. Attach it to an IAM user with MFA; not root, and no shared keys.

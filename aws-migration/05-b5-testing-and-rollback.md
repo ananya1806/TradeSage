@@ -1,6 +1,6 @@
 # B5: final testing, audit fixes and rollback
 
-What was checked from the build environment (no access to AWS or the live site), what is left for you, and the exact commands. Nothing here has been run against the deployed stack yet; results go in the tables as they come in.
+What was checked from the build environment (no access to AWS or the live site), what is left for you, and the exact commands. Results from dev are in the tables below as they come in.
 
 ## 1. Audit defects (section 5 of the audit)
 
@@ -61,8 +61,8 @@ Add `TABLE_PREFIX=tradesage-dev COGNITO_USER_POOL_ID=<pool> COGNITO_CLIENT_ID=<c
 
 | Run | Date | Result |
 |---|---|---|
-| Public checks | | |
-| Token checks | | |
+| Public checks (with `--bucket`, without `--burst`) | 17 Dec 2026 | 28 of 28 passed |
+| Token checks | 17 Dec 2026 | 6 of 6 passed (34 of 34 in total) |
 
 ## 4. Load test
 
@@ -70,7 +70,10 @@ Add `TABLE_PREFIX=tradesage-dev COGNITO_USER_POOL_ID=<pool> COGNITO_CLIENT_ID=<c
 
 | Run | Users | Requests | p50 / p95 / p99 (ms) | Requests per second | Overspend problems | Server errors |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| `--concurrency 4` | 20 | 600 | 87 / 175 / 258 | 40 | 0 | 0 (PASS) |
+| `--concurrency 50` | 20 | 600 | 95 / 1340 / 1591 | 210 | 0 | 239 throttled (429) by API Gateway at 50/s, burst 100 |
+
+Both runs: exactly 100 trades filled (5 affordable per user), every duplicate request traded once, every account reconciled.
 
 Also look at the trade function's panels on the CloudWatch dashboard during the run.
 
@@ -100,6 +103,6 @@ Vercel stays as the fallback until the checks above pass. There are two kinds of
 
 | Rehearsal | Date | Time taken | Worked? | Notes |
 |---|---|---|---|---|
-| A. Code rollback | | | | |
-| B. Switch to Vercel | | | | |
+| A. Code rollback | 17 Dec 2026 | 4.5 min back, 3.6 min forward | Yes | Deployed the previous commit (06fb811) by hand from a tag; trade logs showed the old metric unit and 32 security checks passed; redeployed `main` and the trade and jobs code hashes matched the originals; 34 of 34 checks passed |
+| B. Switch to Vercel | 17 Dec 2026 | n/a | Partly | https://tradersage.vercel.app and its login page answer 200. Not checked: its commit and environment variables, and who changes the link |
 | C. Table restore | | | | |
