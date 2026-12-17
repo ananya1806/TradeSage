@@ -48,7 +48,7 @@ Request time limits (from the checklist): `/api/chat` allows 45 s, `/api/ideas` 
 **Findings to decide on:**
 1. *Public data routes cost money and have no per-user limit:* `/api/candles`, `/api/search`, `/api/forecast`, `/api/ideas`, `/api/scenario`, `/api/feed-check` are open and each can trigger upstream feed calls (some for up to 60 s). The WAF rate rule (2000 requests per IP per 5 minutes) and API throttling are the only brake. Option: require login for `/api/ideas`, `/api/scenario*` and `/api/feed-check`.
 2. *`/api/quotes` is public and has a side effect:* any caller can make it match open orders and fire alerts for the symbols they name. It only does what a legitimate poll would do; low risk.
-3. *No point-in-time recovery on the tables, and deleting the stack deletes the data.* Rollback of code is easy (below); rollback of data is not. Recommend turning on DynamoDB point-in-time recovery (small cost, per GB stored) and `DeletionPolicy: Retain` for the users, trades, ledger and positions tables before anyone real uses the site. Not done, because it changes cost and teardown behaviour.
+3. *No point-in-time recovery on the tables, and deleting the stack deletes the data.* Rollback of code is easy (below); rollback of data is not. Recommend turning on DynamoDB point-in-time recovery (small cost, per GB stored) and `DeletionPolicy: Retain` for the users, trades, ledger and positions tables before anyone real uses the site. Point-in-time recovery is now on for every table (17 Dec 2026). `DeletionPolicy: Retain` is not set, so deleting the stack still deletes the data.
 4. *Server actions allow any `*.cloudfront.net` origin* (`next.config.ts`). This is wider than this site's own domain; tighten it to the real domain once the CloudFront domain is fixed.
 
 **Run the automated checks** (public checks need nothing but the URL):
@@ -105,4 +105,8 @@ Vercel stays as the fallback until the checks above pass. There are two kinds of
 |---|---|---|---|---|
 | A. Code rollback | 17 Dec 2026 | 4.5 min back, 3.6 min forward | Yes | Deployed the previous commit (06fb811) by hand from a tag; trade logs showed the old metric unit and 32 security checks passed; redeployed `main` and the trade and jobs code hashes matched the originals; 34 of 34 checks passed |
 | B. Switch to Vercel | 17 Dec 2026 | n/a | Partly | https://tradersage.vercel.app and its login page answer 200. Not checked: its commit and environment variables, and who changes the link |
-| C. Table restore | | | | |
+| C. Table restore | 17 Dec 2026 | 4 min 45 s for the restore | Yes | Point-in-time recovery on for all 16 tables. Deleted a test user's ledger row at 06:44:46 UTC, restored `ledger` to a new table at that time, found the row, copied it back into the live table, then deleted the copy and the test user. The latest restorable time runs about 5 minutes behind real time |
+
+## 7. Slow routes and the 29 second limit
+
+Timed on dev, 17 Dec 2026, AI off: `/api/ideas` for every market 0.2 to 1.9 s, `/api/scenario` for all six scenarios about 0.25 s, `/api/scenario/history` 0.1 s, `/api/forecast` 0.1 s. All well under API Gateway's 29 s. Chat needs a signed-in user and is timed once Bedrock is on.

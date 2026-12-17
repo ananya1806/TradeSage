@@ -81,7 +81,7 @@ Start DynamoDB Local (`java -Djava.library.path=./DynamoDBLocal_lib -jar DynamoD
 ## Running AWS resources (us-east-1)
 | Stack / item | What it holds | Delete with |
 |---|---|---|
-| `tradesage-dev` | Lambda, API Gateway, S3 static bucket, CloudFront, WAF rate rule (about $7/month), 16 DynamoDB tables `tradesage-dev-*`, trade and jobs functions, two EventBridge schedules, log groups, SNS topic, 8 alarms, dashboard `tradesage-dev` | `infra/teardown.sh dev` (deletes the data too) |
+| `tradesage-dev` | Lambda, API Gateway, S3 static bucket, CloudFront, WAF rate rule (about $7/month), 16 DynamoDB tables `tradesage-dev-*` (point-in-time recovery on, 35 days), trade and jobs functions, two EventBridge schedules, log groups, SNS topic, 8 alarms, dashboard `tradesage-dev` | `infra/teardown.sh dev` (deletes the data too) |
 | `tradesage-ci` | GitHub OIDC provider and role `tradesage-github-deploy` (no stored keys) | `aws cloudformation delete-stack --stack-name tradesage-ci` |
 | `tradesage-auth-dev` | Cognito user pool `tradesage-dev`, app client, `admin` group. Pool is retained if the stack is deleted | delete the stack, then the pool by hand |
 | `tradesage-artifacts-<account>` | Deployment packages | empty and delete the bucket |
