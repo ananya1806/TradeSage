@@ -37,7 +37,7 @@ export default async function Dashboard() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={`Good to see you, ${user.name.split(" ")[0]}`} subtitle={`Account in ${cur} · ${s.holdings.length} positions · ${open.length} working orders`} action={<Link prefetch={false} href="/markets" className="btn-primary">Find a trade</Link>} />
+      <PageHeader title={`Good to see you, ${user.name.split(" ")[0]}`} subtitle={`Account in ${cur} · ${s.holdings.length} position${s.holdings.length === 1 ? "" : "s"} · ${open.length} working order${open.length === 1 ? "" : "s"}`} action={<Link prefetch={false} href="/markets" className="btn-primary">Find a trade</Link>} />
 
       <LiveAccountStats variant="dashboard" base={base} />
 
