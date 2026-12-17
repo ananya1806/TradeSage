@@ -32,6 +32,15 @@ describe("emitMetric", () => {
     expect(line._aws.CloudWatchMetrics[0].Dimensions).toEqual([[]]);
   });
 
+  it("labels timings as milliseconds", () => {
+    vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "tradesage-dev-trade");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    emitMetric("TradeLatencyMs", 190, {}, "Milliseconds");
+    const line = JSON.parse(String(log.mock.calls[0][0]));
+    expect(line._aws.CloudWatchMetrics[0].Metrics).toEqual([{ Name: "TradeLatencyMs", Unit: "Milliseconds" }]);
+    expect(line.TradeLatencyMs).toBe(190);
+  });
+
   it("does nothing outside Lambda", () => {
     vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "");
     vi.stubEnv("EMF_METRICS", "");

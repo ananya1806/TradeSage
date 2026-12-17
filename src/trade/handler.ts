@@ -45,7 +45,7 @@ export async function runTrade(db: Db, userId: string | undefined, raw: unknown,
     const started = Date.now();
     const trade = await executeTrade(db, { userId, ...parsed.data, requestId: parsed.data.requestId || undefined }, ...deps);
     emitMetric(trade.replayed ? "TradeReplayed" : "TradeFilled");
-    emitMetric("TradeLatencyMs", Date.now() - started);
+    emitMetric("TradeLatencyMs", Date.now() - started, {}, "Milliseconds");
     return { ok: true, trade };
   } catch (e) {
     if (e instanceof TradeError) {
