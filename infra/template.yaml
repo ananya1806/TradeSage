@@ -472,6 +472,8 @@ Resources:
           NODE_ENV: production
           NODE_OPTIONS: --enable-source-maps
           TABLE_PREFIX: !Sub "tradesage-${StageName}"
+          # Trades use a near-live price; pages keep the 90 s shared-cache window.
+          QUOTE_CACHE_MAX_AGE_SECONDS: "10"
       Events:
         Trade:
           Type: Api
