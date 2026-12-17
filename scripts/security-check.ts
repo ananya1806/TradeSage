@@ -55,8 +55,8 @@ async function publicChecks(site: string, bucket?: string, burst = false) {
   check("export ledger needs login", (await get(`${site}/api/export/ledger`)).status === 401);
   const chat = await get(`${site}/api/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "hello" }) });
   check("chat needs login", chat.status === 401);
-  check("old cron route refuses callers without the secret", (await get(`${site}/api/cron/sweep`)).status === 401);
-  check("old cron route refuses a guessed secret", (await get(`${site}/api/cron/sweep`, { headers: { authorization: "Bearer guess" } })).status === 401);
+  check("cron route refuses callers without the secret", (await get(`${site}/api/cron/sweep`)).status === 401);
+  check("cron route refuses a guessed secret", (await get(`${site}/api/cron/sweep`, { headers: { authorization: "Bearer guess" } })).status === 401);
 
   const trade = `${site}/v1/trade`;
   const body = JSON.stringify({ symbol: "BTC-USD", side: "buy", quantity: 0.0001, requestId: `sec-${randomBytes(6).toString("hex")}` });

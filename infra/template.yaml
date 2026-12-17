@@ -483,7 +483,7 @@ Resources:
             Method: post
             Auth: { Authorizer: CognitoAuth }
 
-  # Scheduled work (replaces the Vercel cron): the weekday order sweep and prediction resolution, and a
+  # Scheduled work: the weekday order sweep and prediction resolution, and a
   # price-alert check every 5 minutes that emails the owner through SES.
   Jobs:
     Type: AWS::Serverless::Function

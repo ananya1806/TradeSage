@@ -46,7 +46,7 @@ export default async function setup(project: TestProject) {
   if (!endpoint) {
     const dir = path.resolve(process.env.DYNAMODB_LOCAL_DIR ?? path.join(__dirname, "../../../dynamodb-local/app"));
     const jar = path.join(dir, "DynamoDBLocal.jar");
-    if (!existsSync(jar)) throw new Error(`DynamoDB Local not found at ${jar}. Set DYNAMODB_LOCAL_DIR or DYNAMODB_ENDPOINT (see aws-migration/handover/HANDOVER.md).`);
+    if (!existsSync(jar)) throw new Error(`DynamoDB Local not found at ${jar}. Set DYNAMODB_LOCAL_DIR or DYNAMODB_ENDPOINT (see README.md).`);
     const port = await freePort();
     proc = spawn("java", [`-Djava.library.path=${path.join(dir, "DynamoDBLocal_lib")}`, "-jar", jar, "-inMemory", "-port", String(port)], { cwd: dir, stdio: "ignore" });
     endpoint = `http://127.0.0.1:${port}`;

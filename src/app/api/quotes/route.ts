@@ -9,7 +9,7 @@ const MAX_SYMBOLS = 40;
 
 /**
  * Shared, CDN-cached quote endpoint. Every viewer polling the same symbol set within the cache
- * window is served from Vercel's edge cache, so function invocations stay flat as users grow.
+ * window is served from the CloudFront edge cache, so function invocations stay flat as users grow.
  * On a cache miss it also fills triggered orders and fires alerts for these symbols.
  */
 export async function GET(req: Request) {

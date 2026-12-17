@@ -10,7 +10,7 @@ import { resolveDuePredictions } from "@/lib/predictions";
 /**
  * Scheduled work, started by EventBridge (see the Jobs function in infra/template.yaml):
  *  - "sweep": weekdays after the US close. Fills orders whose trigger was crossed while nobody was
- *    online and resolves due predictions. Replaces the Vercel cron.
+ *    online and resolves due predictions.
  *  - "alerts": every few minutes. Fires price alerts for every user, even when nobody is browsing,
  *    and emails the owner. Prices come through the shared quote cache, so this adds few feed calls.
  */
